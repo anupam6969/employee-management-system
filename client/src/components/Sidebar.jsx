@@ -142,7 +142,7 @@ function SidebarNav({ collapsed, onNavigate }) {
   const { pathname, hash } = useLocation();
   const { user } = useAuth();
   const role = String(user?.role || "").trim().toLowerCase();
-  const sections = role === "admin" ? adminSections : employeeSections;
+  const sections = ["super_admin", "admin", "hr", "manager"].includes(role) ? adminSections : employeeSections;
 
   return (
     <div className="mt-8 flex min-h-0 flex-1 flex-col">

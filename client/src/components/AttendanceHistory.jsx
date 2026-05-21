@@ -1,11 +1,11 @@
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import api from "../lib/api";
-import { useAuth } from "../context/AuthContext";
-import { Calendar, Clock, User, MapPin, Smartphone, Fingerprint, CreditCard } from "lucide-react";
+import { Calendar, Clock, User, Smartphone, Fingerprint, CreditCard } from "lucide-react";
 
 const METHOD_ICONS = {
   face_recognition: Smartphone,
   biometric: Fingerprint,
+  rfid_scan: CreditCard,
   rfid_card: CreditCard,
   manual: User,
   mobile_app: Smartphone
@@ -22,18 +22,13 @@ const STATUS_COLORS = {
 };
 
 export default function AttendanceHistory() {
-  const { user } = useAuth();
   const [attendanceRecords, setAttendanceRecords] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [filterMethod, setFilterMethod] = useState("all");
   const [filterStatus, setFilterStatus] = useState("all");
 
-  useEffect(() => {
-    fetchAttendance();
-  }, []);
-
-  const fetchAttendance = async () => {
+  const fetchAttendance = useCallback(async () => {
     try {
       setLoading(true);
       const { data } = await api.get("/attendance");
@@ -45,7 +40,12 @@ export default function AttendanceHistory() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    fetchAttendance();
+  }, [fetchAttendance]);
 
   const filteredRecords = attendanceRecords.filter(record => {
     if (filterMethod !== "all" && record.method !== filterMethod) return false;
@@ -66,6 +66,7 @@ export default function AttendanceHistory() {
     const labels = {
       face_recognition: "Face Recognition",
       biometric: "Biometric",
+      rfid_scan: "RFID Card",
       rfid_card: "RFID Card",
       manual: "Manual",
       mobile_app: "Mobile App"
@@ -105,7 +106,7 @@ export default function AttendanceHistory() {
               <option value="all">All Methods</option>
               <option value="face_recognition">Face Recognition</option>
               <option value="biometric">Biometric</option>
-              <option value="rfid_card">RFID Card</option>
+              <option value="rfid_scan">RFID Card</option>
               <option value="manual">Manual</option>
               <option value="mobile_app">Mobile App</option>
             </select>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { CalendarDays } from "lucide-react";
 import Layout from "../components/Layout";
 import api from "../lib/api";
@@ -24,7 +24,7 @@ export default function Holidays() {
   const [calendarDays, setCalendarDays] = useState([]);
   const [stats, setStats] = useState(null);
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     const holidayRequest = api.get("/holidays");
 
     if (user.role === "employee") {
@@ -46,11 +46,12 @@ export default function Holidays() {
       workingDays: calendar.filter((day) => day.isWorkingDay).length,
       holidayCount: data.length
     });
-  };
+  }, [user]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     loadData();
-  }, [user]);
+  }, [loadData]);
 
   const handleSubmit = async (event) => {
     event.preventDefault();

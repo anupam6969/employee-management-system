@@ -8,7 +8,6 @@ export default function FaceRecognitionAttendance() {
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [cameraActive, setCameraActive] = useState(false);
@@ -27,7 +26,7 @@ export default function FaceRecognitionAttendance() {
         videoRef.current.srcObject = stream;
         setCameraActive(true);
       }
-    } catch (err) {
+    } catch {
       setError("Failed to access camera. Please check permissions.");
     }
   };
@@ -76,7 +75,7 @@ export default function FaceRecognitionAttendance() {
         setError("Liveness check failed. Please ensure you are providing a live sample.");
         return false;
       }
-    } catch (err) {
+    } catch {
       setLivenessStatus("error");
       setError("Error during liveness detection");
       return false;

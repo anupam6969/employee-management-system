@@ -4,7 +4,6 @@ import { Loader2, Check, X, AlertCircle } from "lucide-react";
 
 export default function RFIDCardScanning() {
   const [cardNumber, setCardNumber] = useState("");
-  const [scanning, setScanning] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -27,7 +26,6 @@ export default function RFIDCardScanning() {
     try {
       setError("");
       setSuccess("");
-      setScanning(true);
       setLoading(true);
 
       const { data } = await api.post("/rfid/scan", {
@@ -54,7 +52,6 @@ export default function RFIDCardScanning() {
       setCardNumber("");
     } finally {
       setLoading(false);
-      setScanning(false);
       inputRef.current?.focus();
     }
   };

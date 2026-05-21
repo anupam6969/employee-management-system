@@ -72,7 +72,18 @@ export function AuthProvider({ children }) {
     return data.user;
   }, [persistAuth]);
 
-  const logout = useCallback(() => {
+  const biometricLogin = useCallback(async (payload) => {
+    const { data } = await api.post("/biometric/webauthn/login/verify", payload);
+    persistAuth(data.user, data.token);
+    return data.user;
+  }, [persistAuth]);
+
+  const logout = useCallback(async () => {
+    try {
+      await api.post("/auth/logout");
+    } catch {
+      // Local logout should still complete if the session is already expired.
+    }
     clearAuth();
   }, [clearAuth]);
 
@@ -81,10 +92,11 @@ export function AuthProvider({ children }) {
     token,
     loading,
     login,
+    biometricLogin,
     register,
     logout,
     setUser: updateUser
-  }), [loading, login, logout, register, token, updateUser, user]);
+  }), [biometricLogin, loading, login, logout, register, token, updateUser, user]);
 
   return (
     <AuthContext.Provider value={value}>

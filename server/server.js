@@ -9,6 +9,13 @@ import connectDB from "./config/db.js";
 import Message from "./models/Message.js";
 import Notification from "./models/Notification.js";
 import { errorHandler, notFound, requireDatabase } from "./middleware/errorMiddleware.js";
+import {
+  apiLimiter,
+  buildCorsOptions,
+  cookieParser,
+  requestSanitizers,
+  securityHeaders
+} from "./middleware/securityMiddleware.js";
 
 import authRoutes from "./routes/authRoutes.js";
 import taskRoutes from "./routes/taskRoutes.js";
@@ -33,6 +40,7 @@ import projectRoutes from "./routes/projectRoutes.js";
 import profileRoutes from "./routes/profileRoutes.js";
 import biometricRoutes from "./routes/biometricRoutes.js";
 import rfidRoutes from "./routes/rfidRoutes.js";
+import { startRfidSerialBridge } from "./services/rfidSerialService.js";
 
 dotenv.config();
 
@@ -42,15 +50,19 @@ const PORT = Number(process.env.PORT) || 5000;
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const io = new Server(server, {
-  cors: { origin: process.env.CLIENT_URL || "*" }
-});
+const corsOptions = buildCorsOptions();
+
+const io = new Server(server, { cors: corsOptions });
 
 app.set("io", io);
 
-app.use(cors({ origin: process.env.CLIENT_URL || "*", credentials: true }));
+app.use(securityHeaders);
+app.use(cors(corsOptions));
+app.use(cookieParser());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+app.use(requestSanitizers);
+app.use("/api", apiLimiter);
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 app.use((req, res, next) => {
   console.log(`${new Date().toISOString()} ${req.method} ${req.originalUrl}`);
@@ -142,6 +154,7 @@ io.on("connection", (socket) => {
 
 server.listen(PORT, () => {
   console.log("Server running on port " + PORT);
+  startRfidSerialBridge(app);
 });
 
 server.on("error", (error) => {

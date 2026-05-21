@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { BrainCircuit, Download, Sparkles } from "lucide-react";
 import Layout from "../components/Layout";
@@ -33,7 +33,7 @@ export default function AIWorkspace() {
   const [note, setNote] = useState("");
   const [report, setReport] = useState(null);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     const [careerRes, moodRes, reportRes] = await Promise.all([
       api.get("/ai/career-growth"),
       api.get("/moods/analytics"),
@@ -42,11 +42,12 @@ export default function AIWorkspace() {
     setCareer(careerRes.data);
     setMoodAnalytics(moodRes.data);
     setReport(reportRes.data);
-  };
+  }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
-  }, []);
+  }, [load]);
 
   const predictSalary = async (event) => {
     event.preventDefault();

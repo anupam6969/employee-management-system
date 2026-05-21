@@ -15,6 +15,17 @@ const faceProfileSchema = new mongoose.Schema({
   updatedAt: { type: Date, default: null }
 }, { _id: false });
 
+const webAuthnCredentialSchema = new mongoose.Schema({
+  credentialId: { type: String, required: true },
+  publicKey: { type: Buffer, required: true },
+  counter: { type: Number, default: 0 },
+  deviceType: { type: String, default: "" },
+  backedUp: { type: Boolean, default: false },
+  transports: [{ type: String }],
+  registeredAt: { type: Date, default: Date.now },
+  lastUsedAt: { type: Date, default: null }
+}, { _id: false });
+
 const emergencyContactSchema = new mongoose.Schema({
   name: { type: String, default: "", trim: true },
   relation: { type: String, default: "", trim: true },
@@ -32,7 +43,7 @@ const schema = new mongoose.Schema({
   name: { type: String, required: true, trim: true },
   email: { type: String, unique: true, required: true, trim: true },
   password: { type: String, required: true },
-  role: { type: String, enum: ["admin", "hr", "employee"], default: "employee" },
+  role: { type: String, enum: ["super_admin", "admin", "hr", "manager", "employee"], default: "employee" },
   designation: { type: String, default: "", trim: true },
   gender: { type: String, default: "", trim: true },
   projectId: { type: String, default: "", trim: true },
@@ -63,6 +74,8 @@ const schema = new mongoose.Schema({
   appreciation: { type: String, default: "", trim: true },
   leaveBalance: { type: leaveBalanceSchema, default: () => ({}) },
   faceProfile: { type: faceProfileSchema, default: () => ({}) },
+  webAuthnCredentials: [webAuthnCredentialSchema],
+  webAuthnChallenge: { type: String, default: "" },
   profileImage: { type: String, default: null }, // Path to profile image
   refreshTokenHash: { type: String, default: "" },
   lastSeenAt: { type: Date, default: Date.now }

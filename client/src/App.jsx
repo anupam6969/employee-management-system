@@ -1,39 +1,43 @@
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
-import Dashboard from "./pages/Dashboard";
-import Attendance from "./pages/Attendance";
-import Tasks from "./pages/Tasks";
-import Reports from "./pages/Reports";
-import Payroll from "./pages/Payroll";
-import Projects from "./pages/Projects";
-import Profile from "./pages/Profile";
-import Chat from "./pages/Chat";
-import Meetings from "./pages/Meetings";
-import Admin from "./pages/Admin";
-import Auth from "./pages/Auth";
-import Employees from "./pages/Employees";
-import Leaves from "./pages/Leaves";
-import Holidays from "./pages/Holidays";
-import Documents from "./pages/Documents";
-import AIWorkspace from "./pages/AIWorkspace";
 import ProtectedRoute from "./components/ProtectedRoute";
 import AdminRoute from "./components/AdminRoute";
 import EmployeeRoute from "./components/EmployeeRoute";
+import Loader from "./components/Loader";
+
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const Attendance = lazy(() => import("./pages/Attendance"));
+const Tasks = lazy(() => import("./pages/Tasks"));
+const Reports = lazy(() => import("./pages/Reports"));
+const Payroll = lazy(() => import("./pages/Payroll"));
+const Projects = lazy(() => import("./pages/Projects"));
+const Profile = lazy(() => import("./pages/Profile"));
+const Chat = lazy(() => import("./pages/Chat"));
+const Meetings = lazy(() => import("./pages/Meetings"));
+const Admin = lazy(() => import("./pages/Admin"));
+const Auth = lazy(() => import("./pages/Auth"));
+const Employees = lazy(() => import("./pages/Employees"));
+const Leaves = lazy(() => import("./pages/Leaves"));
+const Holidays = lazy(() => import("./pages/Holidays"));
+const Documents = lazy(() => import("./pages/Documents"));
+const AIWorkspace = lazy(() => import("./pages/AIWorkspace"));
 
 function App() {
   return (
     <BrowserRouter>
-      <Routes>
-        <Route path="/" element={<Navigate to="/dashboard" replace />} />
-        <Route path="/login" element={<Auth mode="login" />} />
-        <Route path="/register" element={<Auth mode="register" />} />
-        <Route
-          path="/dashboard"
-          element={
-            <ProtectedRoute>
-              <Dashboard />
-            </ProtectedRoute>
-          }
-        />
+      <Suspense fallback={<Loader />}>
+        <Routes>
+          <Route path="/" element={<Navigate to="/dashboard" replace />} />
+          <Route path="/login" element={<Auth mode="login" />} />
+          <Route path="/register" element={<Auth mode="register" />} />
+          <Route
+            path="/dashboard"
+            element={
+              <ProtectedRoute>
+                <Dashboard />
+              </ProtectedRoute>
+            }
+          />
         <Route
           path="/attendance"
           element={
@@ -158,7 +162,8 @@ function App() {
             </ProtectedRoute>
           }
         />
-      </Routes>
+        </Routes>
+      </Suspense>
     </BrowserRouter>
   );
 }

@@ -3,6 +3,26 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { serializeEmployee } from "../utils/employeeProfile.js";
 
+const refreshCookieName = "ems_refresh_token";
+const allowedRoles = ["super_admin", "admin", "hr", "manager", "employee"];
+
+const setRefreshCookie = (res, refreshToken) => {
+  res.cookie(refreshCookieName, refreshToken, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+    maxAge: Number(process.env.REFRESH_COOKIE_MAX_AGE_MS || 7 * 24 * 60 * 60 * 1000)
+  });
+};
+
+const clearRefreshCookie = (res) => {
+  res.clearCookie(refreshCookieName, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: process.env.NODE_ENV === "production" ? "none" : "lax"
+  });
+};
+
 const signAccessToken = (user) =>
   jwt.sign(
     { id: user._id, role: String(user.role || "employee").toLowerCase(), email: user.email, name: user.name },
@@ -25,6 +45,12 @@ const persistRefreshToken = async (user) => {
 };
 
 export const register = async (req, res) => {
+  const { name, email, password } = req.body;
+
+  if (!name || !email || !password || String(password).length < 8) {
+    return res.status(400).json({ message: "Name, email, and an 8+ character password are required" });
+  }
+
   const existingUser = await User.findOne({ email: req.body.email });
 
   if (existingUser) {
@@ -33,16 +59,24 @@ export const register = async (req, res) => {
 
   const hash = await bcrypt.hash(req.body.password, 10);
   const normalizedRole = String(req.body.role || "employee").toLowerCase();
+  if (!allowedRoles.includes(normalizedRole)) {
+    return res.status(400).json({ message: "Invalid role" });
+  }
   const user = await User.create({ ...req.body, password: hash, lastSeenAt: new Date(), role: normalizedRole });
   const refreshToken = await persistRefreshToken(user);
   const safeUser = await User.findById(user._id).select("-password -refreshTokenHash");
   const serializedUser = serializeEmployee(safeUser);
   const token = signAccessToken(safeUser);
 
+  setRefreshCookie(res, refreshToken);
   res.status(201).json({ user: serializedUser, token, refreshToken });
 };
 
 export const login = async (req, res) => {
+  if (!req.body.email || !req.body.password) {
+    return res.status(400).json({ message: "Email and password are required" });
+  }
+
   const user = await User.findOne({ email: req.body.email });
 
   if (!user) {
@@ -62,11 +96,12 @@ export const login = async (req, res) => {
   delete safeUser.password;
   delete safeUser.refreshTokenHash;
 
+  setRefreshCookie(res, refreshToken);
   res.json({ user: serializeEmployee(safeUser), token, refreshToken });
 };
 
 export const refresh = async (req, res) => {
-  const { refreshToken } = req.body;
+  const refreshToken = req.cookies?.[refreshCookieName] || req.body.refreshToken;
 
   if (!refreshToken) {
     return res.status(400).json({ message: "Refresh token is required" });
@@ -91,6 +126,7 @@ export const refresh = async (req, res) => {
 
 export const logout = async (req, res) => {
   await User.findByIdAndUpdate(req.user.id, { refreshTokenHash: "" });
+  clearRefreshCookie(res);
   res.json({ message: "Logged out successfully" });
 };
 

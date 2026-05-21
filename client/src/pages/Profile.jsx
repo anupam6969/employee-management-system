@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { motion as Motion } from "framer-motion";
+import { startRegistration } from "@simplewebauthn/browser";
 import {
   RadialBar,
   RadialBarChart
@@ -985,9 +986,29 @@ function FamilyEmergency({ profile }) {
 
 function SecuritySection({ profile }) {
   const enrolled = Boolean(profile?.faceProfile?.enrolledAt);
+  const [biometricStatus, setBiometricStatus] = useState("");
+
+  const registerBiometric = async () => {
+    setBiometricStatus("Starting secure device registration...");
+
+    try {
+      const { data: options } = await api.post("/biometric/webauthn/register/options");
+      const response = await startRegistration({ optionsJSON: options });
+      await api.post("/biometric/webauthn/register/verify", response);
+      setBiometricStatus("Device biometric login is enabled for this account.");
+    } catch (err) {
+      setBiometricStatus(err.response?.data?.message || "Biometric registration could not be completed.");
+    }
+  };
+
   return (
     <Card className="border-white/70 bg-white/80 p-5 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/80 sm:p-6">
-      <SectionHeader eyebrow="Security" title="Face Profile Security" description="Enterprise security metadata only. No recognition logic is implemented here." />
+      <SectionHeader
+        eyebrow="Security"
+        title="Face & Device Security"
+        description="Manage face attendance metadata and passwordless device biometrics."
+        actions={<Button type="button" size="sm" variant="secondary" icon={Fingerprint} onClick={registerBiometric}>Register device</Button>}
+      />
       <div className="mt-6 grid gap-4 lg:grid-cols-[0.8fr_1.2fr]">
         <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5 dark:border-slate-800 dark:bg-slate-950">
           <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300"><Fingerprint size={20} /></span>
@@ -1001,6 +1022,11 @@ function SecuritySection({ profile }) {
           <InfoCard icon={Clock3} label="Updated At" value={formatDateTime(profile?.faceProfile?.updatedAt)} />
         </div>
       </div>
+      {biometricStatus && (
+        <div className="mt-4 rounded-2xl bg-blue-50 px-4 py-3 text-sm text-blue-700 dark:bg-blue-500/10 dark:text-blue-300">
+          {biometricStatus}
+        </div>
+      )}
     </Card>
   );
 }

@@ -5,7 +5,7 @@ export default function AdminRoute({ children }) {
   const { user } = useAuth();
   const role = String(user?.role || "").trim().toLowerCase();
 
-  if (role !== "admin") {
+  if (!["super_admin", "admin", "hr", "manager"].includes(role)) {
     return <Navigate to="/dashboard" replace />;
   }
 

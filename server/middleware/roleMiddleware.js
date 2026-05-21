@@ -1,7 +1,7 @@
 export const isAdmin = (req, res, next) => {
   const role = String(req.user?.role || "").trim().toLowerCase();
 
-  if (role !== "admin") {
+  if (!["super_admin", "admin"].includes(role)) {
     return res.status(403).json({ message: "Access Denied" });
   }
   next();
@@ -18,4 +18,4 @@ export const allowRoles = (...roles) => (req, res, next) => {
   next();
 };
 
-export const isManager = allowRoles("admin", "hr");
+export const isManager = allowRoles("super_admin", "admin", "hr", "manager");

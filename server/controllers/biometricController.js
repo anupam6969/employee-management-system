@@ -2,6 +2,143 @@ import BiometricDevice from "../models/BiometricDevice.js";
 import Attendance from "../models/Attendance.js";
 import User from "../models/User.js";
 import { recordAttendance } from "../services/attendanceService.js";
+import jwt from "jsonwebtoken";
+import {
+  generateAuthenticationOptions,
+  generateRegistrationOptions,
+  verifyAuthenticationResponse,
+  verifyRegistrationResponse
+} from "@simplewebauthn/server";
+import { getWebAuthnConfig } from "../utils/webAuthn.js";
+
+const serializeWebAuthnUser = (user) => {
+  const safeUser = user.toObject ? user.toObject() : { ...user };
+  delete safeUser.password;
+  delete safeUser.refreshTokenHash;
+  delete safeUser.webAuthnChallenge;
+  delete safeUser.webAuthnCredentials;
+  return safeUser;
+};
+
+const signWebAuthnAccessToken = (user) =>
+  jwt.sign(
+    { id: user._id, role: String(user.role || "employee").toLowerCase(), email: user.email, name: user.name },
+    process.env.JWT_SECRET,
+    { expiresIn: process.env.JWT_EXPIRES_IN || "15m" }
+  );
+
+export const getWebAuthnRegistrationOptions = async (req, res) => {
+  const user = await User.findById(req.user.id);
+  if (!user) return res.status(404).json({ message: "User not found" });
+
+  const { rpName, rpID } = getWebAuthnConfig();
+  const options = await generateRegistrationOptions({
+    rpName,
+    rpID,
+    userName: user.email,
+    userDisplayName: user.name,
+    excludeCredentials: user.webAuthnCredentials.map((credential) => ({
+      id: credential.credentialId,
+      transports: credential.transports
+    })),
+    authenticatorSelection: {
+      residentKey: "preferred",
+      userVerification: "preferred"
+    }
+  });
+
+  user.webAuthnChallenge = options.challenge;
+  await user.save();
+  res.json(options);
+};
+
+export const verifyWebAuthnRegistration = async (req, res) => {
+  const user = await User.findById(req.user.id);
+  if (!user) return res.status(404).json({ message: "User not found" });
+
+  const { rpID, origin } = getWebAuthnConfig();
+  const verification = await verifyRegistrationResponse({
+    response: req.body,
+    expectedChallenge: user.webAuthnChallenge,
+    expectedOrigin: origin,
+    expectedRPID: rpID
+  });
+
+  if (!verification.verified || !verification.registrationInfo?.credential) {
+    return res.status(400).json({ message: "Biometric device registration failed" });
+  }
+
+  const { credential, credentialDeviceType, credentialBackedUp } = verification.registrationInfo;
+  user.webAuthnCredentials.push({
+    credentialId: credential.id,
+    publicKey: Buffer.from(credential.publicKey),
+    counter: credential.counter,
+    deviceType: credentialDeviceType,
+    backedUp: credentialBackedUp,
+    transports: req.body.response?.transports || []
+  });
+  user.webAuthnChallenge = "";
+  await user.save();
+
+  res.status(201).json({ message: "Biometric login enabled" });
+};
+
+export const getWebAuthnAuthenticationOptions = async (req, res) => {
+  const user = await User.findOne({ email: req.body.email });
+  if (!user || !user.webAuthnCredentials.length) {
+    return res.status(404).json({ message: "No biometric credential is registered for this account" });
+  }
+
+  const { rpID } = getWebAuthnConfig();
+  const options = await generateAuthenticationOptions({
+    rpID,
+    allowCredentials: user.webAuthnCredentials.map((credential) => ({
+      id: credential.credentialId,
+      transports: credential.transports
+    })),
+    userVerification: "preferred"
+  });
+
+  user.webAuthnChallenge = options.challenge;
+  await user.save();
+  res.json(options);
+};
+
+export const verifyWebAuthnAuthentication = async (req, res) => {
+  const { email, response } = req.body;
+  const user = await User.findOne({ email });
+  if (!user) return res.status(404).json({ message: "User not found" });
+
+  const credential = user.webAuthnCredentials.find((item) => item.credentialId === response?.id);
+  if (!credential) return res.status(404).json({ message: "Biometric credential not found" });
+
+  const { rpID, origin } = getWebAuthnConfig();
+  const verification = await verifyAuthenticationResponse({
+    response,
+    expectedChallenge: user.webAuthnChallenge,
+    expectedOrigin: origin,
+    expectedRPID: rpID,
+    credential: {
+      id: credential.credentialId,
+      publicKey: credential.publicKey,
+      counter: credential.counter,
+      transports: credential.transports
+    }
+  });
+
+  if (!verification.verified) {
+    return res.status(401).json({ message: "Biometric authentication failed" });
+  }
+
+  credential.counter = verification.authenticationInfo.newCounter;
+  credential.lastUsedAt = new Date();
+  user.webAuthnChallenge = "";
+  user.lastSeenAt = new Date();
+  await user.save();
+
+  const token = signWebAuthnAccessToken(user);
+  res.json({ user: serializeWebAuthnUser(user), token });
+};
 
 /**
  * Register new biometric device

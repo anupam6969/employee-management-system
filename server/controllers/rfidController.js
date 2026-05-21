@@ -134,7 +134,7 @@ export const scanCard = async (req, res) => {
     const delayWindow = 300000; // 5 minutes
     const lastAttendance = await Attendance.findOne({
       userId: employeeId,
-      method: "rfid_card",
+      method: "rfid_scan",
       createdAt: { $gte: new Date(Date.now() - delayWindow) }
     });
 

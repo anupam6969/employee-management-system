@@ -14,11 +14,23 @@ import {
 
 const router = express.Router();
 
+const verifyRfidService = (req, res, next) => {
+  const expectedToken = process.env.RFID_SERVICE_TOKEN;
+  const providedToken = req.headers["x-rfid-service-token"];
+
+  if (!expectedToken || providedToken !== expectedToken) {
+    return res.status(401).json({ message: "Invalid RFID service token" });
+  }
+
+  next();
+};
+
 // Issue new card (admin only)
 router.post("/cards", verifyToken, isManager, issueCard);
 
 // Scan card and mark attendance
 router.post("/scan", verifyToken, scanCard);
+router.post("/scan/device", verifyRfidService, scanCard);
 
 // Get all cards
 router.get("/cards", verifyToken, getAllCards);

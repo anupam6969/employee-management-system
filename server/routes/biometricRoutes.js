@@ -9,10 +9,19 @@ import {
   updateDeviceConfig,
   assignEmployeesToDevice,
   recordBiometricAttendance,
-  getDeviceAttendanceLogs
+  getDeviceAttendanceLogs,
+  getWebAuthnAuthenticationOptions,
+  getWebAuthnRegistrationOptions,
+  verifyWebAuthnAuthentication,
+  verifyWebAuthnRegistration
 } from "../controllers/biometricController.js";
 
 const router = express.Router();
+
+router.post("/webauthn/register/options", verifyToken, getWebAuthnRegistrationOptions);
+router.post("/webauthn/register/verify", verifyToken, verifyWebAuthnRegistration);
+router.post("/webauthn/login/options", getWebAuthnAuthenticationOptions);
+router.post("/webauthn/login/verify", verifyWebAuthnAuthentication);
 
 // Register new device
 router.post("/devices", verifyToken, isManager, registerDevice);

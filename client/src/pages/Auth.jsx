@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
-import { Building2, CheckCircle2, ShieldCheck } from "lucide-react";
+import { Building2, CheckCircle2, Fingerprint, ShieldCheck } from "lucide-react";
 import { motion as Motion } from "framer-motion";
+import { startAuthentication } from "@simplewebauthn/browser";
 import { useAuth } from "../context/AuthContext";
+import api from "../lib/api";
 import Button from "../components/ui/Button";
 import Card from "../components/ui/Card";
 import { Input, Select } from "../components/ui/Form";
@@ -17,7 +19,7 @@ const initialForm = {
 
 export default function Auth({ mode = "login" }) {
   const navigate = useNavigate();
-  const { user, login, register } = useAuth();
+  const { user, login, register, biometricLogin } = useAuth();
   const [form, setForm] = useState(initialForm);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -47,6 +49,22 @@ export default function Auth({ mode = "login" }) {
       const serverMessage = serverData?.message || (typeof serverData === "string" ? serverData : "");
       const validationErrors = Array.isArray(serverData?.errors) ? serverData.errors.join(" ") : "";
       setError(validationErrors || serverMessage || "Unable to continue right now.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleBiometricLogin = async () => {
+    setError("");
+    setSubmitting(true);
+
+    try {
+      const { data: options } = await api.post("/biometric/webauthn/login/options", { email: form.email });
+      const response = await startAuthentication({ optionsJSON: options });
+      await biometricLogin({ email: form.email, response });
+      navigate("/dashboard");
+    } catch (err) {
+      setError(err.response?.data?.message || "Biometric login could not be completed.");
     } finally {
       setSubmitting(false);
     }
@@ -92,7 +110,9 @@ export default function Auth({ mode = "login" }) {
                   <Input label="Full name" name="name" value={form.name} onChange={handleChange} />
                   <Input label="Department" name="department" value={form.department} onChange={handleChange} />
                   <Select label="Role" name="role" value={form.role} onChange={handleChange}>
+                    <option value="super_admin">Super Admin</option>
                     <option value="employee">Employee</option>
+                    <option value="manager">Manager</option>
                     <option value="hr">HR</option>
                     <option value="admin">Admin</option>
                   </Select>
@@ -108,6 +128,19 @@ export default function Auth({ mode = "login" }) {
             <Button type="submit" disabled={submitting} className="mt-6 w-full">
               {submitting ? "Please wait..." : isRegister ? "Create account" : "Login"}
             </Button>
+
+            {!isRegister && (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={submitting || !form.email}
+                onClick={handleBiometricLogin}
+                icon={Fingerprint}
+                className="mt-3 w-full"
+              >
+                Login with device biometrics
+              </Button>
+            )}
 
             <p className="mt-6 text-sm text-slate-600 dark:text-slate-400">
               {isRegister ? "Already have an account?" : "Need an account?"}{" "}
