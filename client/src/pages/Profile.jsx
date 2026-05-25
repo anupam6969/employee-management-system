@@ -48,6 +48,8 @@ import Layout from "../components/Layout";
 import api from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import Avatar from "../components/ui/Avatar";
+import ProfileImageUpload from "../components/ProfileImageUpload";
+import { getProfileImageUrl } from "../lib/assetUrl";
 import Badge from "../components/ui/Badge";
 import Button from "../components/ui/Button";
 import Card, { SectionHeader } from "../components/ui/Card";
@@ -357,6 +359,12 @@ export default function Profile() {
           <main className="space-y-6">
             {activeTab === "Overview" && (
               <>
+                <Card className="border-white/70 bg-white/80 p-5 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/80">
+                  <SectionHeader eyebrow="Profile" title="Profile photo" description="Upload or remove your profile picture." />
+                  <div className="mt-4">
+                    <ProfileImageUpload />
+                  </div>
+                </Card>
                 <WorkspaceSummary profile={profile} documentStats={documentStats} />
                 <PersonalDetails profile={profile} />
                 <FamilyEmergency profile={profile} />
@@ -427,7 +435,7 @@ function ProfileHeader({ profile, completion, documentStats, onEdit, onDownload 
       <div className="bg-gradient-to-r from-blue-600 via-slate-900 to-emerald-600 p-5 text-white sm:p-7">
         <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
           <div className="flex min-w-0 gap-4">
-            <Avatar name={profile?.name} size="lg" className="h-20 w-20 rounded-2xl text-2xl ring-4 ring-white/20" />
+            <Avatar name={profile?.name} src={getProfileImageUrl(profile)} size="lg" className="h-20 w-20 rounded-2xl text-2xl ring-4 ring-white/20" />
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge tone="blue">{profile?.employeeId || "No employee ID"}</Badge>
@@ -464,7 +472,7 @@ function ProfilePanel({ profile, completion, documentStats }) {
   return (
     <Card className="border-white/70 bg-white/80 p-5 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/80">
       <div className="flex items-center gap-3">
-        <Avatar name={profile?.name} size="lg" />
+        <Avatar name={profile?.name} src={getProfileImageUrl(profile)} size="lg" />
         <div className="min-w-0">
           <p className="truncate font-semibold text-slate-950 dark:text-white">{profile?.name || "Employee"}</p>
           <p className="truncate text-sm text-slate-500 dark:text-slate-400">{profile?.email}</p>

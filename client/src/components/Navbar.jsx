@@ -4,6 +4,7 @@ import { AnimatePresence, motion as Motion } from "framer-motion";
 import { Bell, ChevronDown, LogOut, Menu, MessageSquare, Moon, Search, Settings, Sun, UserRound } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import Avatar from "./ui/Avatar";
+import { getProfileImageUrl } from "../lib/assetUrl";
 import LanguageSwitcher from "./LanguageSwitcher";
 
 const titles = {
@@ -79,7 +80,7 @@ export default function Navbar({ onMenuClick }) {
               aria-expanded={profileOpen}
               aria-label="Open profile menu"
             >
-              <Avatar name={user?.name} />
+              <Avatar name={user?.name} src={getProfileImageUrl(user)} />
               <div className="hidden max-w-36 text-right sm:block">
                 <p className="truncate text-sm font-semibold text-slate-800 dark:text-slate-100">{user?.name}</p>
                 <p className="truncate text-xs capitalize text-slate-500 dark:text-slate-400">{user?.role}</p>

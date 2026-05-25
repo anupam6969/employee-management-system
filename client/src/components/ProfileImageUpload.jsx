@@ -1,6 +1,7 @@
 import { useState, useRef } from "react";
 import { useAuth } from "../context/AuthContext";
 import api from "../lib/api";
+import { getProfileImageUrl } from "../lib/assetUrl";
 
 export default function ProfileImageUpload() {
   const { user, setUser } = useAuth();
@@ -75,9 +76,7 @@ export default function ProfileImageUpload() {
     }
   };
 
-  const profileImageUrl = user?.profileImage 
-    ? `${import.meta.env.VITE_API_URL}/${user.profileImage}` 
-    : null;
+  const profileImageUrl = getProfileImageUrl(user);
 
   return (
     <div className="space-y-4">

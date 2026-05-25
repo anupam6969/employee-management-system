@@ -37,7 +37,7 @@ export const uploadProfileImage = async (req, res) => {
     res.json({
       message: "Profile image uploaded successfully",
       profileImage: imagePath,
-      url: `/api/uploads/profile/${path.basename(imagePath)}`
+      url: `/api/profile/image/${userId}`
     });
   } catch (error) {
     if (req.file && fs.existsSync(req.file.path)) {
@@ -120,7 +120,7 @@ export const getAllEmployeeProfiles = async (req, res) => {
 
     const employeesWithUrls = employees.map(emp => ({
       ...emp.toObject(),
-      profileImageUrl: emp.profileImage ? `/api/uploads/profile/${emp._id}` : null
+      profileImageUrl: emp.profileImage ? `/api/profile/image/${emp._id}` : null
     }));
 
     res.json(employeesWithUrls);

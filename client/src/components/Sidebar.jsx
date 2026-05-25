@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import Avatar from "./ui/Avatar";
+import { getProfileImageUrl } from "../lib/assetUrl";
 
 const employeeSections = [
   {
@@ -179,7 +180,7 @@ function SidebarNav({ collapsed, onNavigate }) {
 
       <div className={`mt-6 rounded-2xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-900 ${collapsed ? "px-2" : ""}`}>
         <div className={`flex items-center gap-3 ${collapsed ? "justify-center" : ""}`}>
-          <Avatar name={user?.name} size="md" />
+          <Avatar name={user?.name} src={getProfileImageUrl(user)} size="md" />
           {!collapsed && (
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold text-slate-950 dark:text-white">{user?.name || "Team Member"}</p>
