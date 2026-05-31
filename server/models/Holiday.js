@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 const schema = new mongoose.Schema({
   name: { type: String, required: true, trim: true },
   date: { type: Date, required: true },
+  type: { type: String, enum: ["National", "Regional", "Optional", "Weekend"], default: "National" },
   description: { type: String, default: "", trim: true },
   isNationalHoliday: { type: Boolean, default: true },
   createdBy: {

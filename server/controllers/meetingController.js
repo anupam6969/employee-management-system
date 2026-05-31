@@ -18,7 +18,7 @@ export const createMeeting = async (req, res) => {
 
 export const updateMeeting = async (req, res) => {
   const meeting = await Meeting.findByIdAndUpdate(req.params.id, req.body, {
-    new: true,
+    returnDocument: "after",
     runValidators: true
   });
 

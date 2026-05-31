@@ -3,6 +3,28 @@ import User from "../models/User.js";
 import Attendance from "../models/Attendance.js";
 import Leave from "../models/Leave.js";
 
+let payrollSettings = {
+  processingDay: 28,
+  disbursementDay: 30,
+  currency: "INR",
+  financialYearStartMonth: 4,
+  autoCalculatePF: true,
+  autoCalculateESI: true,
+  autoCalculateTDS: true,
+  professionalTaxByState: true,
+  pfRate: 12,
+  esiRate: 3.25,
+  components: [
+    { name: "Basic", type: "Earning", calculation: "Fixed", value: 0 },
+    { name: "HRA", type: "Earning", calculation: "% of Basic", value: 40 },
+    { name: "Special Allowance", type: "Earning", calculation: "Fixed", value: 0 },
+    { name: "PF", type: "Deduction", calculation: "% of Basic", value: 12 },
+    { name: "ESI", type: "Deduction", calculation: "% of Basic", value: 3.25 },
+    { name: "TDS", type: "Deduction", calculation: "Fixed", value: 0 },
+    { name: "Professional Tax", type: "Deduction", calculation: "Fixed", value: 200 }
+  ]
+};
+
 const withNetSalary = (payload) => {
   const basicSalary = Number(payload.basicSalary || 0);
   const hra = Number(payload.hra || 0);
@@ -178,7 +200,7 @@ export const updatePayroll = async (req, res) => {
   }
 
   const payroll = await Payroll.findByIdAndUpdate(req.params.id, payload, {
-    new: true,
+    returnDocument: "after",
     runValidators: true
   })
     .populate({ path: "employee", select: "employeeId name email department designation salary" })
@@ -204,4 +226,145 @@ export const downloadPayslip = async (req, res) => {
   res.setHeader("Content-Type", "application/pdf");
   res.setHeader("Content-Disposition", `attachment; filename=payslip-${payroll.month}-${payroll.year}.pdf`);
   res.send(buildPayslipPdf(payroll));
+};
+
+export const downloadMyPayslip = async (req, res) => {
+  const payroll = await Payroll.findOne({ _id: req.params.id, employee: req.user.id })
+    .populate({ path: "employee", select: "employeeId name email department designation" });
+
+  if (!payroll) {
+    return res.status(404).json({ message: "Payslip not found" });
+  }
+
+  res.setHeader("Content-Type", "application/pdf");
+  res.setHeader("Content-Disposition", `attachment; filename=payslip-${payroll.month}-${payroll.year}.pdf`);
+  res.send(buildPayslipPdf(payroll));
+};
+
+export const getPayrollSummary = async (req, res) => {
+  const now = new Date();
+  const month = Number(req.query.month || now.getMonth() + 1);
+  const year = Number(req.query.year || now.getFullYear());
+  const records = await Payroll.find({ month, year }).populate({ path: "employee", select: "employeeId name department designation salary payrollDetails" });
+  const employees = await User.countDocuments({ role: "employee" });
+  const totals = records.reduce((acc, item) => {
+    acc.basicSalary += Number(item.basicSalary || 0);
+    acc.hra += Number(item.hra || 0);
+    acc.allowances += Number(item.allowances || 0) + Number(item.bonus || 0) + Number(item.overtimeAmount || 0);
+    acc.deductions += Number(item.deductions || 0);
+    acc.netPayable += Number(item.netSalary || 0);
+    return acc;
+  }, { basicSalary: 0, hra: 0, allowances: 0, deductions: 0, netPayable: 0 });
+
+  res.json({
+    month,
+    year,
+    stats: {
+      totalPayrollThisMonth: totals.basicSalary + totals.hra + totals.allowances,
+      totalEmployeesPaid: new Set(records.filter((item) => ["paid", "approved"].includes(item.status)).map((item) => String(item.employee?._id || item.employee))).size,
+      pendingApprovals: records.filter((item) => ["pending", "draft", "processed"].includes(item.status)).length,
+      onHold: Math.max(0, employees - records.length),
+      netSalaryDisbursed: records.filter((item) => item.status === "paid").reduce((sum, item) => sum + Number(item.netSalary || 0), 0),
+      nextPayrollDate: new Date(year, month - 1, payrollSettings.processingDay)
+    },
+    breakdown: {
+      ...totals,
+      grossSalary: totals.basicSalary + totals.hra + totals.allowances
+    },
+    schedule: {
+      processingDay: payrollSettings.processingDay,
+      disbursementDay: payrollSettings.disbursementDay
+    }
+  });
+};
+
+export const getPayrollEmployees = async (req, res) => {
+  const employees = await User.find({ role: "employee" }).select("employeeId name email department designation salary status profileImage payrollDetails").sort({ name: 1 });
+  res.json(employees);
+};
+
+export const updatePayrollEmployee = async (req, res) => {
+  const employee = await User.findByIdAndUpdate(
+    req.params.id,
+    {
+      salary: Number(req.body.basicSalary || req.body.salary || 0),
+      payrollDetails: {
+        basicSalary: Number(req.body.basicSalary || 0),
+        hra: Number(req.body.hra || 0),
+        specialAllowance: Number(req.body.specialAllowance || 0),
+        pfContribution: Number(req.body.pfContribution || 12),
+        bankName: req.body.bankName || "",
+        bankAccount: req.body.bankAccount || "",
+        pan: req.body.pan || "",
+        status: req.body.status || "Active"
+      }
+    },
+    { returnDocument: "after", runValidators: true }
+  ).select("employeeId name email department designation salary status profileImage payrollDetails");
+
+  if (!employee) return res.status(404).json({ message: "Employee not found" });
+  res.json(employee);
+};
+
+export const getPayrollRuns = async (req, res) => {
+  const records = await Payroll.find({}).sort({ year: -1, month: -1 }).populate({ path: "employee", select: "name" });
+  const map = new Map();
+  records.forEach((item) => {
+    const key = `${item.year}-${item.month}`;
+    const row = map.get(key) || { _id: key, month: item.month, year: item.year, employeeCount: 0, grossAmount: 0, deductions: 0, netDisbursed: 0, status: "Completed", records: [] };
+    row.employeeCount += 1;
+    row.grossAmount += Number(item.basicSalary || 0) + Number(item.hra || 0) + Number(item.allowances || 0) + Number(item.bonus || 0);
+    row.deductions += Number(item.deductions || 0);
+    row.netDisbursed += Number(item.netSalary || 0);
+    row.records.push(item);
+    if (item.status !== "paid" && item.status !== "approved") row.status = "Processing";
+    map.set(key, row);
+  });
+  res.json(Array.from(map.values()));
+};
+
+export const createPayrollRun = async (req, res) => {
+  const month = Number(req.body.month);
+  const year = Number(req.body.year);
+  const employees = await User.find({ role: "employee" }).select("salary payrollDetails");
+  const created = [];
+
+  for (const employee of employees) {
+    const exists = await Payroll.findOne({ employee: employee._id, month, year });
+    if (exists) continue;
+    const basicSalary = Number(employee.payrollDetails?.basicSalary || employee.salary || 0);
+    const payload = withNetSalary({
+      employee: employee._id,
+      month,
+      year,
+      basicSalary,
+      hra: Number(employee.payrollDetails?.hra || Math.round(basicSalary * 0.4)),
+      allowances: Number(employee.payrollDetails?.specialAllowance || 0),
+      deductions: Math.round(basicSalary * ((employee.payrollDetails?.pfContribution ?? 12) / 100)),
+      status: "processed",
+      generatedBy: req.user.id
+    });
+    created.push(await Payroll.create(payload));
+  }
+
+  res.status(201).json({ month, year, created: created.length });
+};
+
+export const getPayslips = async (req, res) => {
+  const filter = {};
+  if (req.query.month) filter.month = Number(req.query.month);
+  if (req.query.year) filter.year = Number(req.query.year);
+  if (req.query.employeeId) filter.employee = req.query.employeeId;
+  let rows = await Payroll.find(filter).populate({ path: "employee", select: "employeeId name email department designation salary payrollDetails profileImage" }).sort({ year: -1, month: -1 });
+  if (req.query.department) rows = rows.filter((item) => item.employee?.department === req.query.department);
+  res.json(rows);
+};
+
+export const getPayrollSettings = async (req, res) => {
+  res.json(payrollSettings);
+};
+
+export const updatePayrollSettings = async (req, res) => {
+  payrollSettings = { ...payrollSettings, ...req.body };
+  res.json(payrollSettings);
 };

@@ -30,6 +30,15 @@ const schema = new mongoose.Schema({
   date: { type: Date, required: true, index: true },
   checkIn: { type: Date, default: null },
   checkOut: { type: Date, default: null },
+  checkInRequestedAt: { type: Date, default: null },
+  approvalStatus: {
+    type: String,
+    enum: ["not_required", "pending", "approved", "rejected"],
+    default: "not_required",
+    index: true
+  },
+  approvalActionAt: { type: Date, default: null },
+  rejectionReason: { type: String, default: "", trim: true },
   
   // Attendance status
   status: {
@@ -90,6 +99,7 @@ const schema = new mongoose.Schema({
   // Notes
   notes: { type: String, default: "" },
   approvedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+  rejectedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
   
   // Audit trail
   isEdited: { type: Boolean, default: false },

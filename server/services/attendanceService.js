@@ -1,7 +1,9 @@
 import Attendance from "../models/Attendance.js";
+import User from "../models/User.js";
+import { getLateMinutes, getShiftDayRange, getShiftTiming, isWithinShiftWindow } from "../utils/attendanceShift.js";
 
-const OFFICE_START_HOUR = Number(process.env.OFFICE_START_HOUR || 10);
 const DUPLICATE_INTERVAL_MS = Number(process.env.ATTENDANCE_DUPLICATE_INTERVAL_MS || 300000);
+const LATE_GRACE_MINUTES = Number(process.env.ATTENDANCE_LATE_GRACE_MINUTES || 15);
 
 export const calculateWorkMinutes = (checkIn, checkOut) => {
   if (!checkIn || !checkOut) return 0;
@@ -17,24 +19,25 @@ export const getDayRange = (value = new Date()) => {
   return { start, end };
 };
 
-export const getTodayQuery = (userId, value = new Date()) => {
-  const { start, end } = getDayRange(value);
+export const getTodayQuery = (userId, value = new Date(), shiftDetails = "") => {
+  const { start, end } = getShiftDayRange(value, shiftDetails);
   return { userId, date: { $gte: start, $lt: end } };
 };
 
-export const deriveStatus = (date = new Date()) => {
-  const checkIn = new Date(date);
-  return checkIn.getHours() >= OFFICE_START_HOUR ? "Late" : "Present";
-};
+export const deriveStatus = (date = new Date(), shiftDetails = "") =>
+  getLateMinutes(date, shiftDetails) > LATE_GRACE_MINUTES ? "Late" : "Present";
 
 export const hydrateAttendanceRecord = (id) => Attendance.findById(id)
-  .populate("userId", "employeeId name email department designation role status")
+  .populate("userId", "employeeId name email department designation role status shiftDetails")
   .lean();
 
 export const buildAttendanceMessage = (name = "Employee", eventName, record) => {
-  const time = record.checkOut || record.checkIn || record.updatedAt || new Date();
+  const time = record.checkOut || record.checkIn || record.checkInRequestedAt || record.updatedAt || new Date();
   const formattedTime = new Date(time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
+  if (eventName === "approval_requested") return `${name} requested clock-in approval at ${formattedTime}`;
+  if (eventName === "approval_rejected") return `${name}'s clock-in request was rejected`;
+  if (eventName === "approval_approved") return `${name}'s clock-in request was approved`;
   if (eventName === "checked_out") return `${name} checked out at ${formattedTime}`;
   if (eventName === "absent") return `${name} marked absent`;
   if (eventName === "on_leave") return `${name} is on leave`;
@@ -52,6 +55,10 @@ export const emitAttendanceEvent = async (req, record, actionType) => {
   const employee = hydrated.userId || {};
   const normalizedStatus = String(hydrated.status || "").toLowerCase();
   let eventName = actionType === "checkout" || hydrated.checkOut ? "checked_out" : "checked_in";
+
+  if (hydrated.approvalStatus === "pending") eventName = "approval_requested";
+  if (actionType === "approve") eventName = "approval_approved";
+  if (hydrated.approvalStatus === "rejected" || actionType === "reject") eventName = "approval_rejected";
 
   if (normalizedStatus.includes("absent")) eventName = "absent";
   if (normalizedStatus.includes("leave")) eventName = "on_leave";
@@ -81,10 +88,21 @@ export const recordAttendance = async ({
   rfidData,
   voiceData,
   notes,
+  requiresApproval = false,
+  allowOutsideShiftWindow = false,
   duplicateIntervalMs = DUPLICATE_INTERVAL_MS
 }) => {
   const normalizedAction = String(action || "checkin").toLowerCase();
   const now = new Date();
+  const employee = await User.findById(userId).select("shiftDetails");
+  const shiftDetails = employee?.shiftDetails || "";
+  const { start: shiftDate } = getShiftDayRange(now, shiftDetails);
+
+  if (normalizedAction !== "checkout" && !allowOutsideShiftWindow && !isWithinShiftWindow(now, shiftDetails)) {
+    const error = new Error(`Clock-in is only allowed during your assigned ${getShiftTiming(shiftDetails)}.`);
+    error.statusCode = 403;
+    throw error;
+  }
 
   const recentDuplicate = await Attendance.findOne({
     userId,
@@ -102,19 +120,28 @@ export const recordAttendance = async ({
     throw error;
   }
 
-  let record = await Attendance.findOne(getTodayQuery(userId)).sort({ createdAt: -1 });
+  let record = await Attendance.findOne(getTodayQuery(userId, now, shiftDetails)).sort({ createdAt: -1 });
+
+  if (!record && normalizedAction === "checkout") {
+    const error = new Error("Cannot check out before an approved clock-in.");
+    error.statusCode = 409;
+    throw error;
+  }
 
   if (!record) {
+    const approvalStatus = requiresApproval && normalizedAction !== "checkout" ? "pending" : "not_required";
     record = await Attendance.create({
       userId,
-      date: now,
-      checkIn: normalizedAction === "checkout" ? null : now,
+      date: shiftDate,
+      checkIn: normalizedAction === "checkout" || approvalStatus === "pending" ? null : now,
+      checkInRequestedAt: approvalStatus === "pending" ? now : null,
       checkOut: normalizedAction === "checkout" ? now : null,
-      status: status || deriveStatus(now),
+      approvalStatus,
+      status: status || deriveStatus(now, shiftDetails),
       method,
       attendanceType: method,
-      isLate: deriveStatus(now) === "Late",
-      lateMinutes: Math.max(0, (now.getHours() - OFFICE_START_HOUR) * 60 + now.getMinutes()),
+      isLate: deriveStatus(now, shiftDetails) === "Late",
+      lateMinutes: getLateMinutes(now, shiftDetails),
       location,
       faceData,
       faceVerified,
@@ -128,6 +155,24 @@ export const recordAttendance = async ({
       deviceInfo: req?.headers?.["user-agent"] || ""
     });
   } else if (normalizedAction === "checkout") {
+    if (record.approvalStatus === "pending") {
+      const error = new Error("Clock-in is still pending admin approval.");
+      error.statusCode = 409;
+      throw error;
+    }
+
+    if (record.approvalStatus === "rejected" || !record.checkIn) {
+      const error = new Error("Cannot check out before an approved clock-in.");
+      error.statusCode = 409;
+      throw error;
+    }
+
+    if (record.checkOut) {
+      const error = new Error("Attendance has already been clocked out.");
+      error.statusCode = 409;
+      throw error;
+    }
+
     record.checkOut = now;
     record.workMinutes = calculateWorkMinutes(record.checkIn, record.checkOut);
     record.workHours = Number((record.workMinutes / 60).toFixed(2));
@@ -136,9 +181,27 @@ export const recordAttendance = async ({
     record.status = status || record.status || "Present";
     if (location) record.location = location;
     if (notes) record.notes = notes;
+    await record.save();
   } else {
-    record.checkIn = record.checkIn || now;
-    record.status = status || deriveStatus(record.checkIn);
+    if (record.approvalStatus === "pending") {
+      await emitAttendanceEvent(req, record, "checkin");
+      return record;
+    }
+
+    if (requiresApproval && record.approvalStatus === "rejected") {
+      record.checkInRequestedAt = now;
+      record.approvalStatus = "pending";
+      record.approvalActionAt = null;
+      record.rejectionReason = "";
+      record.rejectedBy = null;
+      record.approvedBy = null;
+      record.checkIn = null;
+      record.checkOut = null;
+    } else {
+      record.checkIn = record.checkIn || now;
+      record.approvalStatus = record.approvalStatus === "not_required" ? "not_required" : "approved";
+    }
+    record.status = status || deriveStatus(record.checkIn || record.checkInRequestedAt || now, shiftDetails);
     record.method = method;
     record.attendanceType = method;
     record.isLate = record.status === "Late";

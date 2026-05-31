@@ -141,7 +141,7 @@ export default function Profile() {
 
   const profileId = profile?._id || profile?.id;
   const role = String(user?.role || profile?.role || "").toLowerCase();
-  const isManager = ["admin", "hr"].includes(role);
+  const isAdmin = role === "admin";
   const completion = Number(profile?.profileCompletion || getProfileCompletion(profile));
   const documentStats = useMemo(() => buildDocumentStats(documents), [documents]);
   const activity = useMemo(() => buildActivity(profile, documents), [profile, documents]);
@@ -158,7 +158,7 @@ export default function Profile() {
     setDocumentsLoading(true);
     try {
       const { data } = await api.get("/documents", {
-        params: isManager ? { employeeId: profileId } : {}
+        params: isAdmin ? { employeeId: profileId } : {}
       });
       setDocuments(data || []);
     } catch (requestError) {
@@ -166,14 +166,14 @@ export default function Profile() {
     } finally {
       setDocumentsLoading(false);
     }
-  }, [isManager, profileId]);
+  }, [isAdmin, profileId]);
 
   useEffect(() => {
     if (!profileId) return undefined;
 
     let active = true;
     api.get("/documents", {
-      params: isManager ? { employeeId: profileId } : {}
+      params: isAdmin ? { employeeId: profileId } : {}
     }).then(({ data }) => {
       if (!active) return;
       setDocuments(data || []);
@@ -187,7 +187,7 @@ export default function Profile() {
     return () => {
       active = false;
     };
-  }, [isManager, profileId]);
+  }, [isAdmin, profileId]);
 
   const handleProfileUpdate = useCallback(async (payload) => {
     if (!profileId) {
@@ -237,7 +237,7 @@ export default function Profile() {
       payload.append("documentType", documentForm.documentType);
       payload.append("file", documentForm.file);
 
-      if (isManager && profileId) {
+      if (isAdmin && profileId) {
         payload.append("employeeId", profileId);
       }
 
@@ -258,7 +258,7 @@ export default function Profile() {
       setDocumentSubmitting(false);
       setUploadProgress(0);
     }
-  }, [documentForm, isManager, loadDocuments, profileId]);
+  }, [documentForm, isAdmin, loadDocuments, profileId]);
 
   const handleDocumentDelete = useCallback(async (documentId) => {
     if (!documentId || !window.confirm("Delete this document?")) return;
@@ -322,7 +322,7 @@ export default function Profile() {
   if (loading) {
     return (
       <Layout>
-        <div className="mx-auto max-w-[1600px] space-y-6">
+        <div className="mx-auto w-full max-w-[1600px] space-y-6">
           <Skeleton className="h-72" />
           <div className="grid gap-6 lg:grid-cols-[320px_1fr]">
             <Skeleton className="h-96" />
@@ -333,9 +333,59 @@ export default function Profile() {
     );
   }
 
+  if (!isAdmin) {
+    return (
+      <Layout>
+        <Motion.div variants={pageMotion} initial="hidden" animate="visible" className="mx-auto w-full max-w-[1600px] space-y-6">
+          <EmployeeProfileHeader
+            profile={{ ...profile, profileImage: user?.profileImage || profile?.profileImage }}
+            completion={completion}
+            onEdit={() => setEditOpen(true)}
+            onDownload={downloadProfile}
+          />
+
+          {message && (
+            <Motion.div variants={itemMotion} className="rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-medium text-blue-700 dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-300">
+              {message}
+            </Motion.div>
+          )}
+
+          {error && (
+            <Motion.div variants={itemMotion} className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300">
+              {error}
+            </Motion.div>
+          )}
+
+          <EmployeeProfileSummary profile={profile} completion={completion} documentStats={documentStats} />
+
+          <Motion.div variants={itemMotion} className="grid gap-6 xl:grid-cols-[360px_1fr]">
+            <div className="space-y-6">
+              <Card className="p-5 sm:p-6">
+                <SectionHeader eyebrow="Photo" title="Profile Picture" description="Keep your workspace identity up to date." />
+                <div className="mt-5"><ProfileImageUpload /></div>
+              </Card>
+              <EmployeeContactCard profile={profile} />
+              <EmployeeProfileLinks />
+            </div>
+
+            <div className="space-y-6">
+              <PersonalDetails profile={profile} />
+              <ProfessionalDetails profile={profile} />
+              <FamilyEmergency profile={profile} />
+              <LeaveAnalytics profile={profile} />
+              <SecuritySection profile={profile} />
+            </div>
+          </Motion.div>
+        </Motion.div>
+
+        <EditProfileModal key={`${profileId || "profile"}-${profile?.updatedAt || ""}-${editOpen ? "open" : "closed"}`} open={editOpen} profile={profile} saving={saving} onClose={() => setEditOpen(false)} onSubmit={handleProfileUpdate} />
+      </Layout>
+    );
+  }
+
   return (
     <Layout>
-      <Motion.div variants={pageMotion} initial="hidden" animate="visible" className="mx-auto max-w-[1600px] space-y-6">
+      <Motion.div variants={pageMotion} initial="hidden" animate="visible" className="mx-auto w-full max-w-[1600px] space-y-6">
         <ProfileHeader profile={profile} completion={completion} documentStats={documentStats} onEdit={() => setEditOpen(true)} onDownload={downloadProfile} />
 
         {message && (
@@ -465,6 +515,105 @@ function ProfileHeader({ profile, completion, documentStats, onEdit, onDownload 
         <MiniStat label="Security" value={profile?.faceProfile?.enrolledAt ? "Enrolled" : "Not enrolled"} />
       </div>
     </Motion.section>
+  );
+}
+
+function EmployeeProfileHeader({ profile, completion, onEdit, onDownload }) {
+  return (
+    <Motion.section variants={itemMotion} className="overflow-hidden rounded-2xl bg-gradient-to-r from-slate-950 via-blue-700 to-emerald-600 p-6 text-white shadow-soft sm:p-8">
+      <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+        <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-center">
+          <Avatar name={profile?.name} src={getProfileImageUrl(profile)} size="lg" className="h-24 w-24 rounded-2xl text-3xl ring-4 ring-white/20" />
+          <div className="min-w-0">
+            <div className="flex flex-wrap gap-2">
+              <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold ring-1 ring-white/20">{profile?.employeeId || "Employee ID pending"}</span>
+              <span className="rounded-full bg-emerald-400/20 px-3 py-1 text-xs font-semibold text-emerald-100 ring-1 ring-emerald-200/20">{profile?.status || "Active"}</span>
+            </div>
+            <h1 className="mt-4 truncate text-3xl font-bold tracking-tight sm:text-4xl">{profile?.name || "Employee Profile"}</h1>
+            <p className="mt-2 text-sm text-blue-100">{profile?.designation || profile?.role || "Employee"} / {profile?.department || "Department not assigned"}</p>
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={onEdit} icon={Edit3}>Edit Profile</Button>
+          <Button onClick={onDownload} variant="outline" icon={Download}>Download</Button>
+        </div>
+      </div>
+      <div className="mt-7 max-w-xl">
+        <div className="flex items-center justify-between text-xs font-semibold text-blue-100">
+          <span>Profile completion</span>
+          <span>{completion}%</span>
+        </div>
+        <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-white/15">
+          <Motion.div initial={{ width: 0 }} animate={{ width: `${completion}%` }} className="h-full rounded-full bg-emerald-300" />
+        </div>
+      </div>
+    </Motion.section>
+  );
+}
+
+function EmployeeProfileSummary({ profile, completion, documentStats }) {
+  const cards = [
+    { icon: CheckCircle2, label: "Profile Complete", value: `${completion}%`, tone: "blue" },
+    { icon: FolderOpen, label: "Documents", value: documentStats.total, tone: "emerald" },
+    { icon: CalendarDays, label: "Leave Balance", value: `${sumLeave(profile?.leaveBalance)}d`, tone: "amber" },
+    { icon: Clock3, label: "Assigned Shift", value: formatAssignedShift(profile?.shiftDetails), tone: "blue" },
+    { icon: ShieldCheck, label: "Security", value: profile?.faceProfile?.enrolledAt ? "Enrolled" : "Setup pending", tone: "slate" }
+  ];
+  const colors = {
+    blue: "bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300",
+    emerald: "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300",
+    amber: "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300",
+    slate: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+  };
+
+  return (
+    <Motion.section variants={itemMotion} className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      {cards.map((card) => {
+        const Icon = card.icon;
+        return (
+          <Card key={card.label} className="p-4">
+            <span className={`flex h-10 w-10 items-center justify-center rounded-xl ${colors[card.tone]}`}><Icon size={18} /></span>
+            <p className="mt-4 text-2xl font-bold text-slate-950 dark:text-white">{card.value}</p>
+            <p className="mt-1 text-sm font-semibold text-slate-500 dark:text-slate-400">{card.label}</p>
+          </Card>
+        );
+      })}
+    </Motion.section>
+  );
+}
+
+function EmployeeContactCard({ profile }) {
+  return (
+    <Card className="p-5 sm:p-6">
+      <SectionHeader eyebrow="Contact" title="Contact Details" />
+      <div className="mt-5 space-y-3 text-sm">
+        <KeyValue icon={Mail} label="Email" value={profile?.email} />
+        <KeyValue icon={Phone} label="Phone" value={profile?.phone} />
+        <KeyValue icon={MapPin} label="City" value={profile?.city} />
+        <KeyValue icon={CalendarDays} label="Joined" value={formatDate(profile?.dateOfJoining)} />
+      </div>
+    </Card>
+  );
+}
+
+function EmployeeProfileLinks() {
+  const links = [
+    { to: "/documents", icon: FolderOpen, label: "My Documents" },
+    { to: "/attendance", icon: CalendarDays, label: "My Attendance" },
+    { to: "/leaves", icon: Inbox, label: "My Leaves" }
+  ];
+
+  return (
+    <Card className="p-3">
+      {links.map((link) => {
+        const Icon = link.icon;
+        return (
+          <Link key={link.to} to={link.to} className="flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold text-slate-600 transition hover:bg-blue-50 hover:text-blue-700 dark:text-slate-300 dark:hover:bg-blue-500/10 dark:hover:text-blue-300">
+            <Icon size={17} /> {link.label}
+          </Link>
+        );
+      })}
+    </Card>
   );
 }
 
@@ -618,7 +767,7 @@ function DocumentsWorkspace({
 
       <div className="grid gap-6 xl:grid-cols-[0.82fr_1.18fr]">
         <Card className="border-white/70 bg-white/80 p-5 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/80 sm:p-6">
-          <SectionHeader eyebrow="Upload" title="Add Document" description="Add PDFs, images, certificates, salary slips, and HR verification files." />
+          <SectionHeader eyebrow="Upload" title="Add Document" description="Add PDFs, images, certificates, salary slips, and admin verification files." />
           <form onSubmit={onSubmit} className="mt-6 space-y-4">
             <Input label="Document Title" value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} />
             <Select label="Document Type" value={form.documentType} onChange={(event) => setForm({ ...form, documentType: event.target.value })}>
@@ -753,7 +902,7 @@ function DocumentCard({ document, compact, onDelete, onReplace, onPreview }) {
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <p className="truncate font-semibold text-slate-900 dark:text-white">{document.title}</p>
-            <Badge tone={verified ? "emerald" : "amber"}>{verified ? "Verified" : "Pending HR"}</Badge>
+            <Badge tone={verified ? "emerald" : "amber"}>{verified ? "Verified" : "Pending Admin"}</Badge>
           </div>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{typeLabel} / {document.employee?.name || "Employee"}</p>
           <p className="mt-1 truncate text-xs text-slate-400">{document.originalName} / {formatBytes(document.size)}</p>
@@ -806,7 +955,7 @@ function DocumentPreviewModal({ document, onClose }) {
           </div>
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap gap-2">
-              <Badge tone={isVerifiedDocument(document) ? "emerald" : "amber"}>{isVerifiedDocument(document) ? "Verified" : "Pending HR"}</Badge>
+              <Badge tone={isVerifiedDocument(document) ? "emerald" : "amber"}>{isVerifiedDocument(document) ? "Verified" : "Pending Admin"}</Badge>
               <Badge tone="slate">{formatBytes(document.size)}</Badge>
               <Badge tone="blue">{formatDateTime(document.createdAt)}</Badge>
             </div>
@@ -1047,7 +1196,7 @@ function Recognition({ profile }) {
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 dark:border-amber-500/20 dark:bg-amber-500/10">
           <Award className="text-amber-700 dark:text-amber-300" size={26} />
           <p className="mt-4 text-lg font-semibold text-slate-950 dark:text-white">{profile?.appreciation || "No appreciation note yet"}</p>
-          <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">Recognition cards can be expanded into awards, peer kudos, and HR feedback.</p>
+          <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">Recognition cards can be expanded into awards, peer kudos, and admin feedback.</p>
         </div>
         <div className="space-y-3">
           <RecognitionBadge label="Reliable contributor" />
@@ -1062,7 +1211,7 @@ function Recognition({ profile }) {
 function ActivityTimeline({ items }) {
   return (
     <Card className="border-white/70 bg-white/80 p-5 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/80 sm:p-6">
-      <SectionHeader eyebrow="Timeline" title="Activity Timeline" description="Profile, login, HR, leave, and attendance activity signals." />
+      <SectionHeader eyebrow="Timeline" title="Activity Timeline" description="Profile, login, admin, leave, and attendance activity signals." />
       <div className="mt-6 space-y-4">
         {items.map((item) => <TimelineItem key={item.title} item={item} />)}
       </div>
@@ -1091,7 +1240,7 @@ function EditProfileModal({ open, profile, saving, onClose, onSubmit }) {
   const initialForm = useMemo(() => toEditForm(profile), [profile]);
   const [form, setForm] = useState(initialForm);
   const role = String(profile?.role || "").toLowerCase();
-  const canManageSensitiveFields = ["admin", "hr"].includes(role);
+  const canManageSensitiveFields = role === "admin";
   const hasUnsavedChanges = JSON.stringify(form) !== JSON.stringify(initialForm);
 
   const requestClose = useCallback(() => {
@@ -1144,7 +1293,7 @@ function EditProfileModal({ open, profile, saving, onClose, onSubmit }) {
       <form onSubmit={submit}>
         <div className="grid gap-4 p-6 sm:grid-cols-2">
         <div className="rounded-2xl border border-blue-100 bg-blue-50 p-4 text-sm text-blue-700 dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-300 sm:col-span-2">
-          Changes are saved to the existing employee profile API. Role, status, and leave balance are only editable by HR/Admin accounts.
+          Changes are saved to the existing employee profile API. Role, status, and leave balance are only editable by admin accounts.
         </div>
         <Input label="Name" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
         <Input label="Email" type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} />
@@ -1152,7 +1301,6 @@ function EditProfileModal({ open, profile, saving, onClose, onSubmit }) {
         <Input label="Salary" type="number" required={false} value={form.salary} onChange={(event) => setForm({ ...form, salary: event.target.value })} />
         <Select label="Role" value={form.role} disabled={!canManageSensitiveFields} onChange={(event) => setForm({ ...form, role: event.target.value })}>
           <option value="Employee">Employee</option>
-          <option value="hr">HR</option>
           <option value="admin">Admin</option>
         </Select>
         <Select label="Status" value={form.status} disabled={!canManageSensitiveFields} onChange={(event) => setForm({ ...form, status: event.target.value })}>
@@ -1322,7 +1470,7 @@ function buildActivity(profile, documents = []) {
   return [
     { icon: Activity, title: "Profile viewed", detail: "Profile metadata synced from the authenticated user session.", time: "Now" },
     { icon: Clock3, title: "Last login activity", detail: `Last seen ${formatDateTime(profile?.lastSeenAt)}.`, time: "Recent" },
-    { icon: CalendarDays, title: "Joined organization", detail: `Date of joining ${formatDate(profile?.dateOfJoining)}.`, time: "HR" },
+    { icon: CalendarDays, title: "Joined organization", detail: `Date of joining ${formatDate(profile?.dateOfJoining)}.`, time: "Admin" },
     { icon: ShieldCheck, title: "Security profile", detail: profile?.faceProfile?.enrolledAt ? "Face profile metadata is enrolled." : "Face profile metadata is not enrolled.", time: "Security" },
     { icon: Sparkles, title: "Recognition updated", detail: profile?.appreciation || "No appreciation note recorded yet.", time: "People" },
     ...latestDocuments
@@ -1386,6 +1534,13 @@ function flattenProfile(profile = {}) {
     ["Updated At", profile.updatedAt],
     ["Last Seen At", profile.lastSeenAt]
   ];
+}
+
+function formatAssignedShift(value = "") {
+  const normalized = String(value || "").trim().toLowerCase();
+  if (normalized.includes("us shift") || normalized === "us") return "US Shift - 20:00 to 05:00";
+  if (normalized.includes("uk shift") || normalized === "uk") return "UK Shift - 13:00 to 22:00";
+  return "Day Shift - 10:00 to 18:00";
 }
 
 function getProfileCompletion(profile = {}) {

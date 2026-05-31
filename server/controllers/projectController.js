@@ -35,7 +35,8 @@ const syncEmployeeProjects = async (project) => {
 };
 
 export const getProjects = async (req, res) => {
-  const projects = await Project.find({})
+  const filter = req.user.role === "admin" ? {} : { "assignments.employee": req.user.id };
+  const projects = await Project.find(filter)
     .populate(POPULATE_PROJECT)
     .sort({ updatedAt: -1, createdAt: -1 });
 
@@ -56,7 +57,7 @@ export const createProject = async (req, res) => {
 
 export const updateProject = async (req, res) => {
   const project = await Project.findByIdAndUpdate(req.params.id, req.body, {
-    new: true,
+    returnDocument: "after",
     runValidators: true
   });
 

@@ -7,49 +7,38 @@ const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const dispatch = useDispatch();
-  const [user, setUser] = useState(() => {
-    const storedUser = localStorage.getItem("user");
-    return storedUser ? JSON.parse(storedUser) : null;
-  });
-  const [token, setToken] = useState(() => localStorage.getItem("token"));
+  const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  const persistAuth = useCallback((nextUser, nextToken, nextRefreshToken) => {
-    setUser(nextUser);
-    setToken(nextToken);
-    localStorage.setItem("user", JSON.stringify(nextUser));
-    localStorage.setItem("token", nextToken);
-    if (nextRefreshToken) {
-      localStorage.setItem("refreshToken", nextRefreshToken);
-    }
-    dispatch(setCredentials({ user: nextUser, token: nextToken, refreshToken: nextRefreshToken }));
-  }, [dispatch]);
-
-  const clearAuth = useCallback(() => {
-    setUser(null);
-    setToken(null);
+  const removeLegacyAuthStorage = useCallback(() => {
     localStorage.removeItem("user");
     localStorage.removeItem("token");
     localStorage.removeItem("refreshToken");
+  }, []);
+
+  const persistAuth = useCallback((nextUser) => {
+    setUser(nextUser);
+    removeLegacyAuthStorage();
+    dispatch(setCredentials({ user: nextUser }));
+  }, [dispatch, removeLegacyAuthStorage]);
+
+  const clearAuth = useCallback(() => {
+    setUser(null);
+    removeLegacyAuthStorage();
     dispatch(clearCredentials());
-  }, [dispatch]);
+  }, [dispatch, removeLegacyAuthStorage]);
 
   const updateUser = useCallback((nextUser) => {
     setUser(nextUser);
-    localStorage.setItem("user", JSON.stringify(nextUser));
-    dispatch(setCredentials({ user: nextUser, token: localStorage.getItem("token"), refreshToken: localStorage.getItem("refreshToken") }));
-  }, [dispatch]);
+    removeLegacyAuthStorage();
+    dispatch(setCredentials({ user: nextUser }));
+  }, [dispatch, removeLegacyAuthStorage]);
 
   useEffect(() => {
     const bootstrap = async () => {
-      if (!token) {
-        setLoading(false);
-        return;
-      }
-
       try {
         const { data } = await api.get("/auth/me");
-        persistAuth(data, token);
+        persistAuth(data);
       } catch {
         clearAuth();
       } finally {
@@ -58,23 +47,23 @@ export function AuthProvider({ children }) {
     };
 
     bootstrap();
-  }, [clearAuth, persistAuth, token]);
+  }, [clearAuth, persistAuth]);
 
   const login = useCallback(async (payload) => {
     const { data } = await api.post("/auth/login", payload);
-    persistAuth(data.user, data.token, data.refreshToken);
+    persistAuth(data.user);
     return data.user;
   }, [persistAuth]);
 
   const register = useCallback(async (payload) => {
     const { data } = await api.post("/auth/register", payload);
-    persistAuth(data.user, data.token, data.refreshToken);
+    persistAuth(data.user);
     return data.user;
   }, [persistAuth]);
 
   const biometricLogin = useCallback(async (payload) => {
     const { data } = await api.post("/biometric/webauthn/login/verify", payload);
-    persistAuth(data.user, data.token);
+    persistAuth(data.user);
     return data.user;
   }, [persistAuth]);
 
@@ -89,14 +78,13 @@ export function AuthProvider({ children }) {
 
   const value = useMemo(() => ({
     user,
-    token,
     loading,
     login,
     biometricLogin,
     register,
     logout,
     setUser: updateUser
-  }), [biometricLogin, loading, login, logout, register, token, updateUser, user]);
+  }), [biometricLogin, loading, login, logout, register, updateUser, user]);
 
   return (
     <AuthContext.Provider value={value}>

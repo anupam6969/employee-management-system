@@ -21,7 +21,7 @@ const generateCardNumber = () => {
 export const issueCard = async (req, res) => {
   try {
     const role = String(req.user.role || "").toLowerCase();
-    if (!["admin", "hr"].includes(role)) {
+    if (role !== "admin") {
       return res.status(403).json({ message: "Access denied" });
     }
 
@@ -151,6 +151,7 @@ export const scanCard = async (req, res) => {
       userId: employeeId,
       action,
       method: "rfid_scan",
+      requiresApproval: String(req.user.role || "").toLowerCase() !== "admin" && action === "checkin",
       rfidData: {
         cardId: card.cardId,
         cardNumber,
@@ -163,8 +164,10 @@ export const scanCard = async (req, res) => {
     card.usageCount = (card.usageCount || 0) + 1;
     await card.save();
 
-    res.status(201).json({
-      message: `Attendance ${action} recorded successfully via RFID card`,
+    res.status(attendance.approvalStatus === "pending" ? 202 : 201).json({
+      message: attendance.approvalStatus === "pending"
+        ? "RFID clock-in request sent for admin approval."
+        : `Attendance ${action} recorded successfully via RFID card`,
       attendance,
       employee: card.employee,
       card: {
@@ -186,7 +189,7 @@ export const scanCard = async (req, res) => {
 export const getAllCards = async (req, res) => {
   try {
     const role = String(req.user.role || "").toLowerCase();
-    if (!["admin", "hr"].includes(role)) {
+    if (role !== "admin") {
       return res.status(403).json({ message: "Access denied" });
     }
 
@@ -210,7 +213,7 @@ export const getAllCards = async (req, res) => {
 export const updateCardStatus = async (req, res) => {
   try {
     const role = String(req.user.role || "").toLowerCase();
-    if (!["admin", "hr"].includes(role)) {
+    if (role !== "admin") {
       return res.status(403).json({ message: "Access denied" });
     }
 
@@ -229,7 +232,7 @@ export const updateCardStatus = async (req, res) => {
         ...(notes !== undefined && { notes }),
         ...(status === "lost" && { reportedLostDate: new Date() })
       },
-      { new: true }
+      { returnDocument: "after" }
     ).populate("employee", "name email employeeId department");
 
     if (!card) {
@@ -276,7 +279,7 @@ export const reportCardLost = async (req, res) => {
     }
 
     // Only employee or admin can report
-    if (String(req.user.id) !== String(card.employee) && !["admin", "hr"].includes(String(req.user.role || "").toLowerCase())) {
+    if (String(req.user.id) !== String(card.employee) && String(req.user.role || "").toLowerCase() !== "admin") {
       return res.status(403).json({ message: "Access denied" });
     }
 
@@ -299,7 +302,7 @@ export const reportCardLost = async (req, res) => {
 export const replaceCard = async (req, res) => {
   try {
     const role = String(req.user.role || "").toLowerCase();
-    if (!["admin", "hr"].includes(role)) {
+    if (role !== "admin") {
       return res.status(403).json({ message: "Access denied" });
     }
 

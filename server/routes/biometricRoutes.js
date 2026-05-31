@@ -1,6 +1,6 @@
 import express from "express";
 import { verifyToken } from "../middleware/authMiddleware.js";
-import { isManager } from "../middleware/roleMiddleware.js";
+import { isAdminOnly } from "../middleware/roleMiddleware.js";
 import {
   registerDevice,
   updateDeviceStatus,
@@ -24,7 +24,7 @@ router.post("/webauthn/login/options", getWebAuthnAuthenticationOptions);
 router.post("/webauthn/login/verify", verifyWebAuthnAuthentication);
 
 // Register new device
-router.post("/devices", verifyToken, isManager, registerDevice);
+router.post("/devices", verifyToken, isAdminOnly, registerDevice);
 
 // Update device status (called by device service)
 router.put("/devices/:deviceId/status", updateDeviceStatus);
@@ -36,10 +36,10 @@ router.get("/devices", verifyToken, getDevices);
 router.get("/devices/:deviceId", verifyToken, getDeviceDetails);
 
 // Update device configuration
-router.put("/devices/:deviceId", verifyToken, isManager, updateDeviceConfig);
+router.put("/devices/:deviceId", verifyToken, isAdminOnly, updateDeviceConfig);
 
 // Assign employees to device
-router.post("/devices/:deviceId/assign", verifyToken, isManager, assignEmployeesToDevice);
+router.post("/devices/:deviceId/assign", verifyToken, isAdminOnly, assignEmployeesToDevice);
 
 // Record biometric attendance
 router.post("/attendance", verifyToken, recordBiometricAttendance);

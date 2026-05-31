@@ -3,14 +3,12 @@ import { motion as Motion } from "framer-motion";
 import {
   AlertCircle,
   CheckCheck,
-  Clock3,
   Loader2,
   MessageCircle,
   MoreHorizontal,
   Paperclip,
   Search,
   Send,
-  ShieldCheck,
   Smile,
   Sparkles,
   Users,
@@ -27,13 +25,6 @@ import Card from "../components/ui/Card";
 import EmptyState from "../components/ui/EmptyState";
 import Page from "../components/ui/Page";
 import Skeleton from "../components/ui/Skeleton";
-
-const quickReplies = [
-  "On it.",
-  "Can you share more context?",
-  "Thanks, received.",
-  "I'll update you shortly."
-];
 
 export default function Chat() {
   const { user } = useAuth();
@@ -184,7 +175,7 @@ export default function Chat() {
           </div>
         }
       >
-        <div className="grid gap-5 xl:grid-cols-[1fr_340px]">
+        <div>
           <Card className="overflow-hidden border-white/70 bg-white/85 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/85">
             <div className="grid min-h-[720px] lg:h-[calc(100vh-210px)] lg:min-h-[680px] lg:grid-cols-[360px_1fr]">
               <aside className="flex min-h-0 flex-col border-b border-slate-200 bg-slate-50/80 dark:border-slate-800 dark:bg-slate-950/70 lg:border-b-0 lg:border-r">
@@ -305,39 +296,6 @@ export default function Chat() {
             </div>
           </Card>
 
-          <aside className="space-y-5">
-            <Card className="border-white/70 bg-white/85 p-5 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/85">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400">Workspace</p>
-                  <h2 className="mt-1 text-xl font-semibold text-slate-950 dark:text-white">Chat Health</h2>
-                </div>
-                <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300">
-                  <ShieldCheck size={19} />
-                </span>
-              </div>
-              <div className="mt-5 grid gap-3">
-                <InsightRow icon={Users} label="Reachable teammates" value={team.length} />
-                <InsightRow icon={MessageCircle} label="Open thread messages" value={messages.length} />
-                <InsightRow icon={Clock3} label="Last activity" value={lastMessage ? formatTime(lastMessage.createdAt) : "--"} />
-              </div>
-            </Card>
-
-            <Card className="border-white/70 bg-white/85 p-5 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/85">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400">Quick Replies</p>
-              <div className="mt-4 flex flex-wrap gap-2">
-                {quickReplies.map((reply) => (
-                  <button
-                    key={reply}
-                    onClick={() => setText(reply)}
-                    className="rounded-full border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300 dark:hover:border-blue-500/30 dark:hover:bg-blue-500/10 dark:hover:text-blue-300"
-                  >
-                    {reply}
-                  </button>
-                ))}
-              </div>
-            </Card>
-          </aside>
         </div>
       </Page>
     </Layout>
@@ -473,19 +431,6 @@ function DateDivider({ label }) {
       <span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
       <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-slate-500 shadow-sm ring-1 ring-slate-200 dark:bg-slate-950 dark:text-slate-400 dark:ring-slate-800">{label}</span>
       <span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
-    </div>
-  );
-}
-
-function InsightRow({ icon, label, value }) {
-  const Icon = icon;
-  return (
-    <div className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-950">
-      <span className="flex items-center gap-2 text-sm font-medium text-slate-500 dark:text-slate-400">
-        <Icon size={16} />
-        {label}
-      </span>
-      <span className="font-semibold text-slate-950 dark:text-white">{value}</span>
     </div>
   );
 }

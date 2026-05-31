@@ -1,7 +1,6 @@
 import { Link, useLocation } from "react-router-dom";
 import { AnimatePresence, motion as Motion } from "framer-motion";
 import {
-  BarChart3,
   Calendar,
   ChevronLeft,
   ClipboardCheck,
@@ -10,9 +9,7 @@ import {
   LayoutGrid,
   MessageSquare,
   Plane,
-  Settings,
   ShieldCheck,
-  Sparkles,
   UserRound,
   Users,
   WalletCards,
@@ -32,6 +29,7 @@ const employeeSections = [
       { name: "Attendance", path: "/attendance", icon: ClipboardCheck },
       { name: "Leaves", path: "/leaves", icon: Plane },
       { name: "Tasks", path: "/tasks", icon: ListTodo },
+      { name: "Payroll", path: "/payroll", icon: WalletCards },
       { name: "Reports", path: "/reports", icon: FileText }
     ]
   },
@@ -39,7 +37,6 @@ const employeeSections = [
     label: "People",
     items: [
       { name: "Documents", path: "/documents", icon: FileText },
-      { name: "AI Workspace", path: "/ai", icon: Sparkles },
       { name: "Chat", path: "/chat", icon: MessageSquare },
       { name: "Meetings", path: "/meetings", icon: Calendar }
     ]
@@ -53,7 +50,7 @@ const adminSections = [
       { name: "Dashboard", path: "/admin", icon: ShieldCheck },
       { name: "Employees", path: "/employees", icon: Users },
       { name: "Attendance", path: "/attendance", icon: ClipboardCheck },
-      { name: "Leave Management", path: "/leaves", icon: Plane },
+      { name: "Leave Management", path: "/leave-management", icon: Plane },
       { name: "Payroll", path: "/payroll", icon: WalletCards },
       { name: "Projects", path: "/projects", icon: ListTodo }
     ]
@@ -61,12 +58,9 @@ const adminSections = [
   {
     label: "Operations",
     items: [
-      { name: "HRMS", path: "/profile", icon: UserRound },
-      { name: "Reports & Analytics", path: "/admin#reports", icon: BarChart3 },
-      { name: "AI Automation", path: "/admin#ai", icon: Sparkles },
-      { name: "Notifications", path: "/admin#notifications", icon: MessageSquare },
-      { name: "Roles & Permissions", path: "/admin#roles", icon: ShieldCheck },
-      { name: "Settings", path: "/admin#settings", icon: Settings }
+      { name: "Chat", path: "/chat", icon: MessageSquare },
+      { name: "Meetings", path: "/meetings", icon: Calendar },
+      { name: "Notifications", path: "/admin#notifications", icon: MessageSquare }
     ]
   }
 ];
@@ -143,7 +137,7 @@ function SidebarNav({ collapsed, onNavigate }) {
   const { pathname, hash } = useLocation();
   const { user } = useAuth();
   const role = String(user?.role || "").trim().toLowerCase();
-  const sections = ["super_admin", "admin", "hr", "manager"].includes(role) ? adminSections : employeeSections;
+  const sections = role === "admin" ? adminSections : employeeSections;
 
   return (
     <div className="mt-8 flex min-h-0 flex-1 flex-col">

@@ -70,13 +70,13 @@ export default function Holidays() {
     return new Date(baseDate).toLocaleString([], { month: "long", year: "numeric" });
   }, [calendarDays]);
 
-  const isManager = user.role !== "employee";
+  const isAdmin = user.role === "admin";
 
   return (
     <Layout>
       <Page eyebrow="Holiday Calendar" title="National Holidays" description="Manage holiday policy, working days, and employee-visible calendar context.">
-        <div className={`grid gap-6 ${isManager ? "xl:grid-cols-[0.82fr_1.18fr]" : ""}`}>
-          {isManager && (
+        <div className={`grid gap-6 ${isAdmin ? "xl:grid-cols-[0.82fr_1.18fr]" : ""}`}>
+          {isAdmin && (
             <Card className="p-6">
               <SectionHeader title="Add Holiday" description="Holidays are visible to employees and excluded from leave day deductions." />
               <form onSubmit={handleSubmit} className="mt-6 space-y-4">
@@ -106,7 +106,7 @@ export default function Holidays() {
                         </div>
                       </div>
 
-                      {isManager && <Button onClick={() => handleDelete(holiday._id)} variant="danger" size="sm">Delete</Button>}
+                      {isAdmin && <Button onClick={() => handleDelete(holiday._id)} variant="danger" size="sm">Delete</Button>}
                     </div>
                   </div>
                 ))}

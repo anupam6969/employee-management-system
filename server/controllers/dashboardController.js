@@ -6,8 +6,6 @@ import Task from "../models/Task.js";
 import Report from "../models/Report.js";
 import Document from "../models/Document.js";
 import Payroll from "../models/Payroll.js";
-import PerformanceReview from "../models/PerformanceReview.js";
-import Appreciation from "../models/Appreciation.js";
 import Feedback from "../models/Feedback.js";
 import { getProfileCompletion, normalizeLeaveBalance } from "../utils/employeeProfile.js";
 
@@ -45,10 +43,8 @@ export const getDashboardSummary = async (req, res) => {
       Leave.countDocuments({ status: "approved", approvedAt: { $gte: monthStart } }),
       Document.countDocuments(),
       Payroll.countDocuments({ createdAt: { $gte: monthStart } }),
-      PerformanceReview.aggregate([
-        { $group: { _id: null, averageRating: { $avg: "$rating" } } }
-      ]),
-      Appreciation.countDocuments({ createdAt: { $gte: monthStart } }),
+      Promise.resolve([]),
+      User.countDocuments({ appreciation: { $nin: ["", null] } }),
       Feedback.countDocuments({ status: "open" })
     ]);
 
@@ -119,8 +115,8 @@ export const getEmployeeDashboardSummary = async (req, res) => {
     Task.find({ assignedTo: req.user.id }).sort({ createdAt: -1 }),
     Attendance.find({
       userId: req.user.id,
-      createdAt: { $gte: monthStart, $lte: monthEnd }
-    }).sort({ createdAt: -1 }),
+      date: { $gte: monthStart, $lte: monthEnd }
+    }).sort({ date: -1, createdAt: -1 }),
     Report.find({ submittedBy: req.user.name }).sort({ submittedAt: -1 }),
     Holiday.find({ date: { $gte: monthStart, $lte: monthEnd } }).sort({ date: 1 }),
     Leave.find({
@@ -142,7 +138,7 @@ export const getEmployeeDashboardSummary = async (req, res) => {
   const presentDateKeys = new Set(
     attendanceRecords
       .filter((record) => Boolean(record.checkIn))
-      .map((record) => startOfDate(record.createdAt).toISOString())
+      .map((record) => startOfDate(record.date || record.createdAt).toISOString())
   );
 
   const approvedLeaveDateKeys = new Set();
@@ -233,7 +229,7 @@ export const getEmployeeDashboardSummary = async (req, res) => {
       totalLeavesLeft,
       holidayCount: holidays.length
     },
-    todayAttendance: attendanceRecords.find((record) => isSameDay(record.createdAt, today)) || null,
+    todayAttendance: attendanceRecords.find((record) => isSameDay(record.date || record.createdAt, today)) || null,
     tasks: tasks.slice(0, 5),
     reports: reports.slice(0, 5),
     attendance: attendanceRecords.slice(0, 8),

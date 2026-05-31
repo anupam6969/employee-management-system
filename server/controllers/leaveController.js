@@ -5,7 +5,7 @@ import { normalizeLeaveBalance } from "../utils/employeeProfile.js";
 
 const POPULATE_EMPLOYEE = {
   path: "employee",
-  select: "employeeId name email department designation role leaveBalance phone"
+  select: "employeeId name email department designation role leaveBalance phone profileImage"
 };
 
 const ensureDateRange = (startDate, endDate) => {
@@ -23,32 +23,39 @@ const ensureDateRange = (startDate, endDate) => {
   return { start, end };
 };
 
+const getBalanceKey = (leaveType) => {
+  if (leaveType === "earned") return "paid";
+  if (leaveType === "medical") return "sick";
+  if (leaveType === "emergency") return "casual";
+  return leaveType;
+};
+
 const applyBalanceDeduction = async (employeeId, leaveType, days) => {
   if (days <= 0) return null;
+  if (leaveType === "unpaid") return null;
 
-  const employee = await User.findById(employeeId);
+  const balanceKey = getBalanceKey(leaveType);
+  const employee = await User.findOneAndUpdate(
+    { _id: employeeId, [`leaveBalance.${balanceKey}`]: { $gte: days } },
+    { $inc: { [`leaveBalance.${balanceKey}`]: -days } },
+    { returnDocument: "after" }
+  );
 
   if (!employee) {
-    return { error: "Employee not found" };
-  }
-
-  const available = employee.leaveBalance?.[leaveType] ?? 0;
-
-  if (available < days) {
     return { error: `Insufficient ${leaveType} leave balance` };
   }
 
-  employee.leaveBalance[leaveType] = available - days;
-  await employee.save();
   return employee.leaveBalance;
 };
 
 const restoreBalance = async (employeeId, leaveType, days) => {
   if (days <= 0) return;
+  if (leaveType === "unpaid") return;
+  const balanceKey = getBalanceKey(leaveType);
 
   await User.findByIdAndUpdate(employeeId, {
     $inc: {
-      [`leaveBalance.${leaveType}`]: days
+      [`leaveBalance.${balanceKey}`]: days
     }
   });
 };
@@ -75,12 +82,13 @@ const emitLeaveAttendanceEvent = (req, leave) => {
 };
 
 export const getLeaveRequests = async (req, res) => {
-  const query = req.user.role === "admin" ? {} : { employee: req.user.id };
-  const leaves = await Leave.find(query)
+  const query = buildLeaveQuery(req, req.user.role === "admin" ? {} : { employee: req.user.id });
+  let leaves = await Leave.find(query)
     .populate(POPULATE_EMPLOYEE)
     .populate({ path: "approvedBy", select: "name email" })
     .sort({ createdAt: -1 });
 
+  leaves = filterLeavesByDepartment(leaves, req.query.department);
   res.json(leaves);
 };
 
@@ -93,10 +101,13 @@ export const getLeaveBalance = async (req, res) => {
     return res.status(404).json({ message: "Employee not found" });
   }
 
+  const leaveBalance = normalizeLeaveBalance(employee.leaveBalance);
+
   res.json({
     employeeId,
     employeeName: employee.name,
-    leaveBalance: normalizeLeaveBalance(employee.leaveBalance)
+    leaveBalance,
+    totalLeaveBalance: Object.values(leaveBalance).reduce((sum, value) => sum + Number(value || 0), 0)
   });
 };
 
@@ -124,7 +135,8 @@ export const applyLeave = async (req, res) => {
   const autoApproved = days === 0;
 
   if (!autoApproved) {
-    const available = employee.leaveBalance?.[leaveType] ?? 0;
+    const balanceKey = getBalanceKey(leaveType);
+    const available = employee.leaveBalance?.[balanceKey] ?? 0;
 
     if (available < days) {
       return res.status(400).json({
@@ -162,7 +174,7 @@ export const applyLeave = async (req, res) => {
 };
 
 export const updateLeaveStatus = async (req, res) => {
-  const { status, adminComment = "" } = req.body;
+  const { status, adminComment = "", rejectionReason = "" } = req.body;
 
   if (!["approved", "rejected"].includes(status)) {
     return res.status(400).json({ message: "Invalid leave status" });
@@ -194,9 +206,9 @@ export const updateLeaveStatus = async (req, res) => {
   }
 
   leave.status = status;
-  leave.adminComment = adminComment;
+  leave.adminComment = status === "rejected" ? rejectionReason || adminComment : adminComment;
   leave.approvedBy = req.user.id;
-  leave.approvedAt = new Date();
+  leave.approvedAt = req.body.approvedAt ? new Date(req.body.approvedAt) : new Date();
   await leave.save();
 
   const hydrated = await Leave.findById(leave._id)
@@ -204,4 +216,71 @@ export const updateLeaveStatus = async (req, res) => {
     .populate({ path: "approvedBy", select: "name email" });
   emitLeaveAttendanceEvent(req, hydrated);
   res.json(hydrated);
+};
+
+export const getAdminLeaveRequests = async (req, res) => {
+  if (req.user.role !== "admin") {
+    return res.status(403).json({ message: "Access denied" });
+  }
+
+  const query = buildLeaveQuery(req);
+  let leaves = await Leave.find(query)
+    .populate(POPULATE_EMPLOYEE)
+    .populate({ path: "approvedBy", select: "name email" })
+    .sort({ createdAt: -1 });
+
+  leaves = filterLeavesByDepartment(leaves, req.query.department);
+  res.json(leaves);
+};
+
+export const patchAdminLeaveRequest = async (req, res) => {
+  if (req.user.role !== "admin") {
+    return res.status(403).json({ message: "Access denied" });
+  }
+
+  return updateLeaveStatus(req, res);
+};
+
+const buildLeaveQuery = (req, base = {}) => {
+  const query = { ...base };
+  const status = String(req.query.status || "").trim().toLowerCase();
+  const type = normalizeLeaveType(req.query.type || req.query.leaveType);
+
+  if (["pending", "approved", "rejected"].includes(status)) query.status = status;
+  if (type) query.leaveType = type === "earned" ? { $in: ["earned", "paid"] } : type;
+
+  if (req.query.from || req.query.to) {
+    query.startDate = {};
+    if (req.query.from) query.startDate.$gte = startOfDate(req.query.from);
+    if (req.query.to) query.startDate.$lte = endOfDate(req.query.to);
+  }
+
+  return query;
+};
+
+const filterLeavesByDepartment = (leaves = [], department = "") => {
+  const target = String(department || "").trim().toLowerCase();
+  if (!target) return leaves;
+  return leaves.filter((leave) => String(leave.employee?.department || "").trim().toLowerCase() === target);
+};
+
+const normalizeLeaveType = (value = "") => {
+  const normalized = String(value).trim().toLowerCase();
+  if (!normalized || normalized === "all") return "";
+  if (normalized === "earned") return "earned";
+  if (normalized === "unpaid") return "unpaid";
+  if (normalized === "paid") return "paid";
+  return normalized;
+};
+
+const startOfDate = (value) => {
+  const date = new Date(value);
+  date.setHours(0, 0, 0, 0);
+  return date;
+};
+
+const endOfDate = (value) => {
+  const date = new Date(value);
+  date.setHours(23, 59, 59, 999);
+  return date;
 };

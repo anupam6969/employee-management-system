@@ -16,8 +16,8 @@ const titles = {
   "/payroll": "Payroll",
   "/reports": "Reports",
   "/leaves": "Leave Management",
+  "/leave-management": "Leave Management",
   "/documents": "Documents",
-  "/ai": "AI Workspace",
   "/chat": "Chat",
   "/meetings": "Meetings",
   "/employees": "Employees"
@@ -103,7 +103,7 @@ export default function Navbar({ onMenuClick }) {
                   <Link onClick={() => setProfileOpen(false)} to="/profile" className="mt-2 flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white">
                     <UserRound size={16} /> Employee profile
                   </Link>
-                  <Link onClick={() => setProfileOpen(false)} to="/ai" className="flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white">
+                  <Link onClick={() => setProfileOpen(false)} to="/tasks" className="flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white">
                     <Settings size={16} /> Workspace tools
                   </Link>
                   <button onClick={handleLogout} className="mt-1 flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold text-rose-600 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-500/10">

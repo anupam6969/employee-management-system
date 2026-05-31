@@ -40,6 +40,7 @@ import {
   UserCheck,
   UserMinus,
   Users,
+  XCircle,
   Zap
 } from "lucide-react";
 import Layout from "../components/Layout";
@@ -50,13 +51,17 @@ import EmptyState from "../components/ui/EmptyState";
 import Skeleton from "../components/ui/Skeleton";
 import SmartAttendanceSystem from "../components/SmartAttendanceSystem";
 import api from "../lib/api";
+import { getProfileImageUrl } from "../lib/assetUrl";
 import getSocket from "../lib/socket";
 import { useAuth } from "../context/AuthContext";
 import { formatDate, formatTime } from "../utils/format";
 import { statusTone } from "../utils/statusTone";
 
-const shiftStartHour = 10;
-const targetHours = 8;
+const attendanceShifts = {
+  day: { label: "Day Shift", startMinutes: 10 * 60, endMinutes: 18 * 60 },
+  uk: { label: "UK Shift", startMinutes: 13 * 60, endMinutes: 22 * 60 },
+  us: { label: "US Shift", startMinutes: 20 * 60, endMinutes: 5 * 60 }
+};
 const chartGrid = "rgba(148, 163, 184, 0.18)";
 const chartAxis = "#64748B";
 
@@ -72,11 +77,15 @@ const itemMotion = {
 
 export default function Attendance() {
   const { user } = useAuth();
-  const isAdmin = ["admin", "hr"].includes(String(user?.role || "").toLowerCase());
+  const isAdmin = String(user?.role || "").toLowerCase() === "admin";
+  const assignedShift = getShiftConfig(user?.shiftDetails);
+  const targetHours = assignedShift.durationHours;
+  const currentShiftTiming = formatShiftTiming(user?.shiftDetails);
   const [history, setHistory] = useState([]);
   const [summary, setSummary] = useState(null);
   const [employees, setEmployees] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState("");
   const [query, setQuery] = useState("");
@@ -92,9 +101,11 @@ export default function Attendance() {
   const [socketConnected, setSocketConnected] = useState(false);
   const [activityFeed, setActivityFeed] = useState([]);
   const [liveLeaveEmployeeIds, setLiveLeaveEmployeeIds] = useState(() => new Set());
+  const clockInWindowOpen = isWithinAssignedShiftWindow(new Date(tick), assignedShift);
 
   const loadAttendance = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
+    if (silent) setRefreshing(true);
     const requests = [api.get("/attendance"), api.get("/attendance/summary")];
     if (isAdmin) requests.push(api.get("/employees"));
 
@@ -111,6 +122,7 @@ export default function Attendance() {
       setMessage(error.response?.data?.message || "Unable to load attendance data.");
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, [isAdmin]);
 
@@ -167,14 +179,17 @@ export default function Attendance() {
   }, []);
 
   const employeeMap = useMemo(() => new Map(employees.map((employee) => [String(employee._id), employee])), [employees]);
-  const todayRecords = useMemo(() => history.filter((record) => isToday(record.createdAt || record.checkIn)), [history]);
+  const todayRecords = useMemo(() => history.filter((record) => isCurrentShiftDay(record)), [history]);
   const currentUserRecords = useMemo(() => history.filter((record) => {
     if (isAdmin) return String(getRecordEmployeeId(record)) === String(user?._id || user?.id);
     return true;
   }), [history, isAdmin, user]);
-  const today = currentUserRecords.find((record) => isToday(record.createdAt || record.checkIn)) || currentUserRecords[0];
+  const today = currentUserRecords.find((record) => isCurrentShiftDay(record)) || currentUserRecords[0];
   const activeTodayRecords = useMemo(() => todayRecords.filter((record) => record.checkIn && !record.checkOut), [todayRecords]);
   const completedTodayRecords = useMemo(() => todayRecords.filter((record) => record.checkIn && record.checkOut), [todayRecords]);
+  const pendingClockInRequests = useMemo(() => history.filter((record) => isPendingClockIn(record)), [history]);
+  const pendingOwnClockIn = isPendingClockIn(today);
+  const rejectedOwnClockIn = isRejectedClockIn(today);
   const clockedIn = Boolean(today?.checkIn && !today?.checkOut);
   const workingHours = getWorkingDuration(today, tick);
   const adminLiveHours = getAverageActiveDuration(activeTodayRecords, tick);
@@ -196,7 +211,9 @@ export default function Attendance() {
   const productivityScore = Math.min(98, Math.max(55, attendancePercentage + Number(averageHours) * 3 - lateToday * 4));
   const remainingHours = Math.max(0, targetHours - durationToHours(dashboardWorkingHours));
   const overtime = Math.max(0, durationToHours(dashboardWorkingHours) - targetHours);
-  const overtimeEmployees = isAdmin ? todayRecords.filter((record) => durationToHours(getWorkingDuration(record, tick)) > targetHours).length : Number(overtime > 0);
+  const overtimeEmployees = isAdmin
+    ? todayRecords.filter((record) => durationToHours(getWorkingDuration(record, tick)) > getShiftConfig(getRecordShiftDetails(record)).durationHours).length
+    : Number(overtime > 0);
 
   const departments = useMemo(() => {
     const values = employees.map((employee) => employee.department).filter(Boolean);
@@ -211,7 +228,7 @@ export default function Attendance() {
       const matchesStatus = statusFilter === "all" || normalizedStatus.includes(statusFilter);
       const matchesDepartment = departmentFilter === "all" || String(employee.department || "").toLowerCase() === departmentFilter.toLowerCase();
       const matchesShift = shiftFilter === "all" || (shiftFilter === "late" ? isLateRecord(record) : !isLateRecord(record));
-      const matchesDate = !dateFilter || normalizeDate(record.createdAt || record.checkIn).toISOString().slice(0, 10) === dateFilter;
+      const matchesDate = !dateFilter || normalizeDate(getRecordDate(record)).toISOString().slice(0, 10) === dateFilter;
       const searchable = [
         employee.name,
         employee.employeeId,
@@ -228,7 +245,7 @@ export default function Attendance() {
   }, [history, query, statusFilter, departmentFilter, shiftFilter, dateFilter, employeeMap, user]);
 
   const selectedDateRecords = useMemo(() => {
-    return history.filter((record) => normalizeDate(record.createdAt || record.checkIn).toDateString() === selectedDate);
+    return history.filter((record) => normalizeDate(getRecordDate(record)).toDateString() === selectedDate);
   }, [history, selectedDate]);
 
   const calendarDays = useMemo(() => buildCalendar(history, selectedDate), [history, selectedDate]);
@@ -243,7 +260,7 @@ export default function Attendance() {
       .map((employee, index) => ({
         ...employee,
         absenceStatus: liveLeaveEmployeeIds.has(String(employee._id)) || index < employeesOnLeave ? "On Leave" : "Not Checked In",
-        shiftTiming: `${String(shiftStartHour).padStart(2, "0")}:00 - ${shiftStartHour + targetHours}:00`
+        shiftTiming: formatShiftTiming(employee.shiftDetails)
       }));
   }, [employees, employeesOnLeave, liveLeaveEmployeeIds, todayRecords]);
 
@@ -253,9 +270,9 @@ export default function Attendance() {
     try {
       const payload = { action };
       if (userId) payload.userId = userId;
-      await api.post("/attendance", payload);
+      const { data } = await api.post("/attendance", payload);
       await loadAttendance(true);
-      setMessage(action === "checkin" ? "Clocked in successfully. Attendance is live." : "Clocked out successfully. Work session saved.");
+      setMessage(data?.message || (action === "checkin" ? "Clocked in successfully. Attendance is live." : "Clocked out successfully. Work session saved."));
     } catch (error) {
       setMessage(error.response?.data?.message || "Attendance action failed.");
     } finally {
@@ -266,6 +283,20 @@ export default function Attendance() {
   const approveCorrection = (record) => {
     setApprovedCorrections((current) => new Set(current).add(record._id || record.createdAt));
     setMessage("Attendance correction marked as approved in the review queue.");
+  };
+
+  const reviewClockInRequest = async (record, decision) => {
+    setSubmitting(true);
+    setMessage("");
+    try {
+      await api.patch(`/attendance/${record._id}/review`, { decision });
+      await loadAttendance(true);
+      setMessage(decision === "approved" ? "Clock-in request approved." : "Clock-in request rejected.");
+    } catch (error) {
+      setMessage(error.response?.data?.message || "Unable to review clock-in request.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const exportRows = () => {
@@ -284,6 +315,142 @@ export default function Attendance() {
       };
     }));
   };
+
+  if (isAdmin) {
+    return (
+      <Layout>
+        <Motion.div variants={pageMotion} initial="hidden" animate="visible" className="mx-auto max-w-[1500px] space-y-6">
+          <Motion.section variants={itemMotion} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-soft dark:border-slate-800 dark:bg-slate-900 sm:p-6">
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge tone="blue">Admin Attendance</Badge>
+                  <Badge tone="emerald">Live backend data</Badge>
+                </div>
+                <h1 className="mt-3 text-2xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-3xl">Employee Attendance</h1>
+                <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
+                  All employees, clock-in, clock-out, pending approvals, rejected requests, and absent employees in one view.
+                </p>
+              </div>
+              <Button disabled={refreshing} onClick={() => loadAttendance(true)} variant="outline" icon={RefreshCw}>{refreshing ? "Refreshing..." : "Refresh"}</Button>
+            </div>
+          </Motion.section>
+
+          {message && (
+            <Motion.div variants={itemMotion} className="rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-semibold text-blue-700 dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-300">
+              {message}
+            </Motion.div>
+          )}
+
+          {loading ? (
+            <div className="grid gap-4 md:grid-cols-4">
+              {Array.from({ length: 4 }).map((_, index) => <Skeleton key={index} className="h-32" />)}
+            </div>
+          ) : (
+            <AdminAttendanceConsole
+              employees={employees}
+              adminName={user?.name || user?.email || "Admin"}
+              submitting={submitting}
+            />
+          )}
+        </Motion.div>
+      </Layout>
+    );
+  }
+
+  if (!isAdmin) {
+    return (
+      <Layout>
+        <Motion.div variants={pageMotion} initial="hidden" animate="visible" className="mx-auto w-full max-w-[1600px] space-y-5">
+          <Motion.section variants={itemMotion} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-soft dark:border-slate-800 dark:bg-slate-900 sm:p-6">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <Badge tone={pendingOwnClockIn ? "amber" : rejectedOwnClockIn ? "rose" : clockedIn ? "emerald" : "blue"}>
+                  {getAttendanceStatus(today)}
+                </Badge>
+                <h1 className="mt-3 text-2xl font-bold tracking-tight text-slate-950 dark:text-white">My Attendance</h1>
+                <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                  {formatDate(new Date())} / Updated {formatTime(lastRefresh)}
+                </p>
+              </div>
+              <Button disabled={refreshing} onClick={() => loadAttendance(true)} variant="outline" icon={RefreshCw}>{refreshing ? "Refreshing..." : "Refresh"}</Button>
+            </div>
+          </Motion.section>
+
+          {message && (
+            <Motion.div variants={itemMotion} className="rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-semibold text-blue-700 dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-300">
+              {message}
+            </Motion.div>
+          )}
+
+          {loading ? (
+            <div className="grid gap-4 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
+              <Skeleton className="h-72" />
+              <Skeleton className="h-72" />
+            </div>
+          ) : (
+            <>
+              <Motion.section variants={itemMotion} className="grid gap-5 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
+                <ClockPanel
+                  today={today}
+                  clockedIn={clockedIn}
+                  workingHours={workingHours}
+                  progress={workProgress}
+                  submitting={submitting}
+                  pendingApproval={pendingOwnClockIn}
+                  rejectedRequest={rejectedOwnClockIn}
+                  clockInWindowOpen={clockInWindowOpen}
+                  shiftTiming={currentShiftTiming}
+                  onClockIn={() => markAttendance("checkin")}
+                  onClockOut={() => markAttendance("checkout")}
+                />
+
+                <Card className="p-5 sm:p-6">
+                  <SectionHeader
+                    eyebrow="Today"
+                    title="Attendance Details"
+                    actions={<Badge tone={getAttendanceTone(today)}>{getApprovalLabel(today)}</Badge>}
+                  />
+                  <div className="mt-5 grid gap-3 sm:grid-cols-2">
+                    <StatusTile label="Requested At" value={formatTime(today?.checkInRequestedAt || today?.createdAt)} />
+                    <StatusTile label="Clock In" value={formatTime(today?.checkIn)} />
+                    <StatusTile label="Clock Out" value={formatTime(today?.checkOut)} />
+                    <StatusTile label="Working Hours" value={workingHours} />
+                    <StatusTile label="Status" value={getAttendanceStatus(today)} />
+                    <StatusTile label="Shift" value={currentShiftTiming} />
+                  </div>
+                  {rejectedOwnClockIn && (
+                    <div className="mt-4 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300">
+                      {today?.rejectionReason || "Your clock-in request was rejected."}
+                    </div>
+                  )}
+                </Card>
+              </Motion.section>
+
+              <EmployeeApprovalPanel
+                today={today}
+                workingHours={workingHours}
+                pendingApproval={pendingOwnClockIn}
+                rejectedRequest={rejectedOwnClockIn}
+                clockedIn={clockedIn}
+              />
+
+              <Motion.section variants={itemMotion}>
+                <Card className="p-5 sm:p-6">
+                  <SectionHeader
+                    eyebrow="History"
+                    title="My Attendance History"
+                    actions={<Badge tone="blue">{history.length} records</Badge>}
+                  />
+                  <AttendanceTable rows={history} employeeMap={employeeMap} user={user} isAdmin={false} />
+                </Card>
+              </Motion.section>
+            </>
+          )}
+        </Motion.div>
+      </Layout>
+    );
+  }
 
   return (
     <Layout>
@@ -339,6 +506,10 @@ export default function Attendance() {
                   workingHours={workingHours}
                   progress={workProgress}
                   submitting={submitting}
+                  pendingApproval={pendingOwnClockIn}
+                  rejectedRequest={rejectedOwnClockIn}
+                  clockInWindowOpen={clockInWindowOpen}
+                  shiftTiming={currentShiftTiming}
                   onClockIn={() => markAttendance("checkin")}
                   onClockOut={() => markAttendance("checkout")}
                 />
@@ -355,18 +526,28 @@ export default function Attendance() {
 
         <SmartAttendanceSystem onAttendanceMarked={() => loadAttendance(true)} />
 
+        {!isAdmin && (
+          <EmployeeApprovalPanel
+            today={today}
+            workingHours={workingHours}
+            pendingApproval={pendingOwnClockIn}
+            rejectedRequest={rejectedOwnClockIn}
+            clockedIn={clockedIn}
+          />
+        )}
+
         {loading ? (
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-6">
             {Array.from({ length: 6 }).map((_, index) => <Skeleton key={index} className="h-40" />)}
           </div>
         ) : (
           <Motion.section variants={itemMotion} className="grid gap-4 md:grid-cols-2 xl:grid-cols-6">
-            <AnalyticsKpi icon={Users} title="Total Employees" value={totalEmployees} detail="Active workforce scope" trend={`${attendancePercentage}% live`} tone="blue" data={attendanceTrend.map((item) => item.score)} />
-            <AnalyticsKpi icon={UserCheck} title="Present Employees" value={presentEmployees} detail="Employees marked present today" trend="+8%" tone="emerald" data={attendanceTrend.map((item) => item.present)} />
-            <AnalyticsKpi icon={UserMinus} title="Absent Employees" value={absentEmployees} detail="Not checked in or absent today" trend="-2%" tone="rose" data={attendanceTrend.map((item) => item.absent)} />
-            <AnalyticsKpi icon={LogIn} title="Employees Checked In" value={checkedInEmployees} detail="Currently working sessions" trend="Live" tone="emerald" data={attendanceTrend.map((item) => item.present - item.absent)} />
-            <AnalyticsKpi icon={LogOut} title="Employees Checked Out" value={checkedOutEmployees} detail="Completed work sessions" trend={`${averageHours}h avg`} tone="slate" data={workHourTrend.map((item) => item.hours)} />
-            <AnalyticsKpi icon={AlertTriangle} title="Late Entries" value={lateToday} detail="Today shift violations" trend={lateToday ? "Review" : "Clear"} tone={lateToday ? "amber" : "emerald"} data={attendanceTrend.map((item) => item.late)} />
+            <AnalyticsKpi icon={Users} title={isAdmin ? "Total Employees" : "My Attendance Scope"} value={totalEmployees} detail={isAdmin ? "Active workforce scope" : "Personal attendance only"} trend={`${attendancePercentage}% live`} tone="blue" data={attendanceTrend.map((item) => item.score)} />
+            <AnalyticsKpi icon={UserCheck} title={isAdmin ? "Present Employees" : "Approved Today"} value={presentEmployees} detail={isAdmin ? "Employees marked present today" : "Admin-approved attendance"} trend={presentEmployees ? "Approved" : "Waiting"} tone="emerald" data={attendanceTrend.map((item) => item.present)} />
+            <AnalyticsKpi icon={ShieldCheck} title={isAdmin ? "Absent Employees" : "Approval Status"} value={pendingOwnClockIn ? "Pending" : rejectedOwnClockIn ? "Rejected" : clockedIn ? "Approved" : "Open"} detail={isAdmin ? "Not checked in or absent today" : "Backend request state"} trend={pendingOwnClockIn ? "Review" : "Today"} tone={pendingOwnClockIn ? "amber" : rejectedOwnClockIn ? "rose" : "blue"} data={attendanceTrend.map((item) => item.absent)} />
+            <AnalyticsKpi icon={LogIn} title={isAdmin ? "Employees Checked In" : "Clock In"} value={isAdmin ? checkedInEmployees : formatTime(today?.checkIn)} detail={isAdmin ? "Currently working sessions" : "Starts after admin approval"} trend={clockedIn ? "Live" : pendingOwnClockIn ? "Pending" : "--"} tone="emerald" data={attendanceTrend.map((item) => item.present - item.absent)} />
+            <AnalyticsKpi icon={LogOut} title={isAdmin ? "Employees Checked Out" : "Clock Out"} value={isAdmin ? checkedOutEmployees : formatTime(today?.checkOut)} detail={isAdmin ? "Completed work sessions" : "Available after approval"} trend={`${averageHours}h avg`} tone="slate" data={workHourTrend.map((item) => item.hours)} />
+            <AnalyticsKpi icon={AlertTriangle} title={isAdmin ? "Late Entries" : "Late Signal"} value={lateToday} detail={isAdmin ? "Today shift violations" : "Based on approved check-in"} trend={lateToday ? "Review" : "Clear"} tone={lateToday ? "amber" : "emerald"} data={attendanceTrend.map((item) => item.late)} />
           </Motion.section>
         )}
 
@@ -376,7 +557,7 @@ export default function Attendance() {
               eyebrow="Live status"
               title={isAdmin ? "Organization Working Hours Monitor" : "Working Hours Tracker"}
               description={isAdmin ? "Active sessions, completed shifts, overtime exposure, and live organization work-hour health." : "Current session, break balance, overtime, remaining shift time, and productivity state."}
-              actions={<Button onClick={() => loadAttendance(true)} variant="outline" size="sm" icon={RefreshCw}>Refresh</Button>}
+              actions={<Button disabled={refreshing} onClick={() => loadAttendance(true)} variant="outline" size="sm" icon={RefreshCw}>{refreshing ? "Refreshing..." : "Refresh"}</Button>}
             />
             <div className="mt-6 grid gap-4 lg:grid-cols-[minmax(0,0.88fr)_minmax(0,1.12fr)]">
               <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5 dark:border-slate-800 dark:bg-slate-950">
@@ -397,7 +578,7 @@ export default function Attendance() {
                   <StatusLine label={isAdmin ? "Completed sessions" : "Clock out"} value={isAdmin ? checkedOutEmployees : formatTime(today?.checkOut)} />
                   <StatusLine label={isAdmin ? "Avg live timer" : "Last activity"} value={isAdmin ? adminLiveHours : formatTime(today?.updatedAt || today?.checkOut || today?.checkIn)} />
                   <StatusLine label={isAdmin ? "Attendance health" : "Work mode"} value={isAdmin ? `${attendancePercentage}% present` : getWorkMode(today)} />
-                  <StatusLine label="Shift" value={`${String(shiftStartHour).padStart(2, "0")}:00 - ${shiftStartHour + targetHours}:00`} />
+                  <StatusLine label="Shift" value={isAdmin ? "Employee assigned shifts" : currentShiftTiming} />
                 </div>
               </div>
 
@@ -447,6 +628,9 @@ export default function Attendance() {
               setManualUserId={setManualUserId}
               submitting={submitting}
               onMark={(action) => markAttendance(action, manualUserId)}
+              pendingRequests={pendingClockInRequests}
+              employeeMap={employeeMap}
+              onReviewClockIn={reviewClockInRequest}
               lateRecords={lateRecords}
               approvedCorrections={approvedCorrections}
               onApprove={approveCorrection}
@@ -636,19 +820,39 @@ function AdminRealtimePanel({ activeCount, completedCount, absentCount, lateCoun
   );
 }
 
-function ClockPanel({ today, clockedIn, workingHours, progress, submitting, onClockIn, onClockOut }) {
+function ClockPanel({ today, clockedIn, workingHours, progress, submitting, pendingApproval, rejectedRequest, clockInWindowOpen, shiftTiming, onClockIn, onClockOut }) {
+  const status = getAttendanceStatus(today);
+  const statusToneValue = pendingApproval ? "amber" : rejectedRequest ? "rose" : clockedIn ? "emerald" : "slate";
+
   return (
     <div className="rounded-2xl border border-white/70 bg-white/90 p-5 shadow-soft backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/90">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <p className="text-sm font-semibold text-slate-500 dark:text-slate-400">Clock In / Clock Out</p>
+          <p className="text-sm font-semibold text-slate-500 dark:text-slate-400">Employee Attendance</p>
           <h2 className="mt-1 text-3xl font-bold tracking-tight text-slate-950 dark:text-white">{workingHours}</h2>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{clockedIn ? "Live timer is running" : "Start your work session"}</p>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+            {pendingApproval ? "Clock-in request sent. Waiting for admin approval." : rejectedRequest ? "Clock-in was rejected. You can send a new request." : clockedIn ? "Approved session is live." : clockInWindowOpen ? "Send a clock-in request to admin." : `Clock-in opens during ${shiftTiming}.`}
+          </p>
         </div>
-        <span className={`relative flex h-14 w-14 items-center justify-center rounded-2xl ${clockedIn ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300" : "bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300"}`}>
+        <span className={`relative flex h-14 w-14 items-center justify-center rounded-2xl ${clockedIn ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300" : pendingApproval ? "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300" : rejectedRequest ? "bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300" : "bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300"}`}>
           {clockedIn && <span className="absolute h-3 w-3 animate-ping rounded-full bg-emerald-400" />}
-          <Timer size={22} />
+          {pendingApproval ? <ShieldCheck size={22} /> : rejectedRequest ? <XCircle size={22} /> : <Timer size={22} />}
         </span>
+      </div>
+
+      <div className="mt-5 rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-400">Backend State</p>
+            <p className="mt-1 font-semibold text-slate-950 dark:text-white">{status}</p>
+          </div>
+          <Badge tone={statusToneValue}>{status}</Badge>
+        </div>
+        <div className="mt-4 grid gap-2 sm:grid-cols-3">
+          <StatusTile label="Requested" value={formatTime(today?.checkInRequestedAt || today?.createdAt)} />
+          <StatusTile label="Approved" value={formatTime(today?.checkIn)} />
+          <StatusTile label="Decision" value={today?.approvalStatus === "not_required" ? "Direct" : today?.approvalStatus || "Open"} />
+        </div>
       </div>
 
       <div className="mt-5">
@@ -662,8 +866,8 @@ function ClockPanel({ today, clockedIn, workingHours, progress, submitting, onCl
       </div>
 
       <div className="mt-5 grid gap-3 sm:grid-cols-2">
-        <Button disabled={submitting || clockedIn} onClick={onClockIn} icon={LogIn} className="h-14 bg-gradient-to-r from-blue-600 to-blue-700 shadow-blue-500/20">
-          Clock In
+        <Button disabled={submitting || clockedIn || pendingApproval || !clockInWindowOpen} onClick={onClockIn} icon={LogIn} className="h-14 bg-gradient-to-r from-blue-600 to-blue-700 shadow-blue-500/20">
+          {pendingApproval ? "Pending Approval" : !clockInWindowOpen ? "Outside Shift Hours" : rejectedRequest ? "Request Again" : "Request Clock In"}
         </Button>
         <Button disabled={submitting || !clockedIn} onClick={onClockOut} variant="secondary" icon={LogOut} className="h-14">
           Clock Out
@@ -678,7 +882,7 @@ function ClockPanel({ today, clockedIn, workingHours, progress, submitting, onCl
   );
 }
 
-function AdminControls({ employees, manualUserId, setManualUserId, submitting, onMark, lateRecords, approvedCorrections, onApprove }) {
+function AdminControls({ employees, manualUserId, setManualUserId, submitting, onMark, pendingRequests, employeeMap, onReviewClockIn, lateRecords, approvedCorrections, onApprove }) {
   return (
     <Card className="border-white/70 bg-white/85 p-5 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/85 sm:p-6">
       <SectionHeader
@@ -690,7 +894,7 @@ function AdminControls({ employees, manualUserId, setManualUserId, submitting, o
       <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
         <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950">
           <p className="font-semibold text-slate-950 dark:text-white">Manual attendance</p>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Use for HR-approved corrections or missed punch recovery.</p>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Use for admin-approved corrections or missed punch recovery.</p>
           <label className="mt-4 block">
             <span className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-400">Employee</span>
             <select value={manualUserId} onChange={(event) => setManualUserId(event.target.value)} className="mt-2 h-11 w-full rounded-2xl border border-slate-200 bg-white px-3 text-sm font-semibold outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100">
@@ -706,8 +910,40 @@ function AdminControls({ employees, manualUserId, setManualUserId, submitting, o
         <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950">
           <div className="flex items-center justify-between gap-3">
             <div>
+              <p className="font-semibold text-slate-950 dark:text-white">Clock-in approval requests</p>
+              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Approve or reject employee clock-in requests before they become attendance records.</p>
+            </div>
+            <Badge tone={pendingRequests.length ? "amber" : "emerald"}>{pendingRequests.length} pending</Badge>
+          </div>
+          <div className="mt-4 grid gap-3 md:grid-cols-2">
+            {pendingRequests.slice(0, 6).map((record) => {
+              const employee = getRecordEmployee(record, employeeMap, {});
+              return (
+                <div key={record._id} className="rounded-2xl border border-amber-200 bg-white p-3 dark:border-amber-500/20 dark:bg-slate-900">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold text-slate-950 dark:text-white">{employee.name || "Employee"}</p>
+                      <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Requested {formatTime(record.checkInRequestedAt || record.createdAt)}</p>
+                    </div>
+                    <Badge tone="amber">Pending</Badge>
+                  </div>
+                  <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                    <Button disabled={submitting} onClick={() => onReviewClockIn(record, "approved")} size="sm" icon={CheckCircle2}>Approve</Button>
+                    <Button disabled={submitting} onClick={() => onReviewClockIn(record, "rejected")} variant="danger" size="sm" icon={XCircle}>Reject</Button>
+                  </div>
+                </div>
+              );
+            })}
+            {!pendingRequests.length && <EmptyState icon={CheckCircle2} title="No clock-in requests" description="Employee clock-in requests will appear here." />}
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-5 rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950">
+          <div className="flex items-center justify-between gap-3">
+            <div>
               <p className="font-semibold text-slate-950 dark:text-white">Correction approval queue</p>
-              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Late and irregular entries surfaced for quick HR review.</p>
+              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Late and irregular entries surfaced for quick admin review.</p>
             </div>
             <Badge tone={lateRecords.length ? "amber" : "emerald"}>{lateRecords.length} open</Badge>
           </div>
@@ -730,9 +966,689 @@ function AdminControls({ employees, manualUserId, setManualUserId, submitting, o
             ))}
             {!lateRecords.length && <EmptyState icon={CheckCircle2} title="No corrections pending" description="Shift exceptions will appear here." />}
           </div>
-        </div>
       </div>
     </Card>
+  );
+}
+
+function AdminAttendanceConsole({ employees, adminName }) {
+  const today = new Date().toISOString().slice(0, 10);
+  const currentMonth = today.slice(0, 7);
+  const [activeTab, setActiveTab] = useState("overview");
+  const [attendanceDate, setAttendanceDate] = useState(today);
+  const [departmentFilter, setDepartmentFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [attendanceRecords, setAttendanceRecords] = useState([]);
+  const [approvedLeaves, setApprovedLeaves] = useState([]);
+  const [attendanceLoading, setAttendanceLoading] = useState(false);
+  const [approvalRequests, setApprovalRequests] = useState([]);
+  const [pendingCount, setPendingCount] = useState(0);
+  const [approvalStatus, setApprovalStatus] = useState("all");
+  const [approvalDepartment, setApprovalDepartment] = useState("all");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+  const [approvalLoading, setApprovalLoading] = useState(false);
+  const [updatingId, setUpdatingId] = useState("");
+  const [rejectingId, setRejectingId] = useState("");
+  const [rejectionReason, setRejectionReason] = useState("");
+  const [monthlyEmployeeId, setMonthlyEmployeeId] = useState("");
+  const [monthlyPeriod, setMonthlyPeriod] = useState(currentMonth);
+  const [monthlySummary, setMonthlySummary] = useState(null);
+  const [monthlyLoading, setMonthlyLoading] = useState(false);
+  const [notice, setNotice] = useState("");
+
+  const departments = useMemo(() => Array.from(new Set(employees.map((employee) => employee.department).filter(Boolean))).sort(), [employees]);
+  const monthlyEmployee = useMemo(() => employees.find((employee) => String(employee._id) === String(monthlyEmployeeId)), [employees, monthlyEmployeeId]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (!monthlyEmployeeId && employees[0]?._id) setMonthlyEmployeeId(employees[0]._id);
+  }, [employees, monthlyEmployeeId]);
+
+  const loadOverview = useCallback(async () => {
+    setAttendanceLoading(true);
+    try {
+      const params = {
+        date: attendanceDate,
+        department: departmentFilter === "all" ? "" : departmentFilter
+      };
+      const [attendanceRes, leaveRes] = await Promise.all([
+        api.get("/attendance", { params }),
+        api.get("/leaves", {
+          params: {
+            status: "approved",
+            department: departmentFilter === "all" ? "" : departmentFilter
+          }
+        })
+      ]);
+      setAttendanceRecords(attendanceRes.data || []);
+      setApprovedLeaves(leaveRes.data || []);
+    } catch (error) {
+      setNotice(error.response?.data?.message || "Unable to load attendance overview.");
+    } finally {
+      setAttendanceLoading(false);
+    }
+  }, [attendanceDate, departmentFilter]);
+
+  const loadApprovals = useCallback(async () => {
+    setApprovalLoading(true);
+    try {
+      const params = {
+        status: approvalStatus === "all" ? "" : approvalStatus,
+        department: approvalDepartment === "all" ? "" : approvalDepartment,
+        from: fromDate,
+        to: toDate
+      };
+      const [{ data }, pendingRes] = await Promise.all([
+        api.get("/attendance/approval-requests", { params }),
+        api.get("/attendance/approval-requests", { params: { ...params, status: "pending" } })
+      ]);
+      setApprovalRequests(data || []);
+      setPendingCount((pendingRes.data || []).length);
+    } catch (error) {
+      setNotice(error.response?.data?.message || "Unable to load approval requests.");
+    } finally {
+      setApprovalLoading(false);
+    }
+  }, [approvalDepartment, approvalStatus, fromDate, toDate]);
+
+  const loadMonthlyAttendance = useCallback(async () => {
+    if (!monthlyEmployeeId || !monthlyPeriod) {
+      setMonthlySummary(null);
+      return;
+    }
+
+    const [year, month] = monthlyPeriod.split("-").map(Number);
+    setMonthlyLoading(true);
+    try {
+      const { data } = await api.get("/attendance/summary", {
+        params: { employeeId: monthlyEmployeeId, month, year }
+      });
+      setMonthlySummary(data || null);
+    } catch (error) {
+      setNotice(error.response?.data?.message || "Unable to load monthly attendance.");
+    } finally {
+      setMonthlyLoading(false);
+    }
+  }, [monthlyEmployeeId, monthlyPeriod]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    loadOverview();
+  }, [loadOverview]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    loadApprovals();
+  }, [loadApprovals]);
+
+  useEffect(() => {
+    if (activeTab !== "monthly") return undefined;
+    const timer = setTimeout(loadMonthlyAttendance, 0);
+    return () => clearTimeout(timer);
+  }, [activeTab, loadMonthlyAttendance]);
+
+  const dailyRows = useMemo(() => buildDailyAttendanceRows(employees, attendanceRecords, approvedLeaves, attendanceDate, departmentFilter), [approvedLeaves, attendanceDate, attendanceRecords, departmentFilter, employees]);
+  const rows = useMemo(() => dailyRows.filter((row) => matchesDailyStatusFilter(row.status, statusFilter)), [dailyRows, statusFilter]);
+  const summary = useMemo(() => buildDailySummary(employees, dailyRows, departmentFilter), [dailyRows, departmentFilter, employees]);
+
+  const updateAttendance = async (row, status) => {
+    setUpdatingId(`${row.employee._id}-${status}`);
+    setNotice("");
+    try {
+      await api.patch(`/attendance/${row.record?._id || row.employee._id}`, { status, date: attendanceDate });
+      await loadOverview();
+      setNotice(`${row.employee.name || "Employee"} marked ${status}.`);
+    } catch (error) {
+      setNotice(error.response?.data?.message || "Unable to update attendance.");
+    } finally {
+      setUpdatingId("");
+    }
+  };
+
+  const updateApproval = async (request, status, reason = "") => {
+    setUpdatingId(`${request._id}-${status}`);
+    setNotice("");
+    try {
+      await api.patch(`/attendance/approval-requests/${request._id}`, {
+        status,
+        rejectionReason: reason,
+        approvedBy: adminName,
+        approvedAt: new Date().toISOString()
+      });
+      setRejectingId("");
+      setRejectionReason("");
+      await loadApprovals();
+      await loadOverview();
+      setNotice(`Request ${status.toLowerCase()}.`);
+    } catch (error) {
+      setNotice(error.response?.data?.message || "Unable to update approval request.");
+    } finally {
+      setUpdatingId("");
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      {notice && (
+        <div className="rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-semibold text-blue-700 dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-300">
+          {notice}
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <TabButton active={activeTab === "overview"} onClick={() => setActiveTab("overview")}>Attendance Overview</TabButton>
+        <TabButton active={activeTab === "approvals"} onClick={() => setActiveTab("approvals")}>
+          Approval Requests <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">{pendingCount}</span>
+        </TabButton>
+        <TabButton active={activeTab === "monthly"} onClick={() => setActiveTab("monthly")}>Monthly Attendance</TabButton>
+      </div>
+
+      {activeTab === "overview" ? (
+        <AttendanceOverviewTab
+          rows={rows}
+          summary={summary}
+          departments={departments}
+          date={attendanceDate}
+          setDate={setAttendanceDate}
+          departmentFilter={departmentFilter}
+          setDepartmentFilter={setDepartmentFilter}
+          statusFilter={statusFilter}
+          setStatusFilter={setStatusFilter}
+          loading={attendanceLoading}
+          updatingId={updatingId}
+          onUpdateAttendance={updateAttendance}
+        />
+      ) : activeTab === "approvals" ? (
+        <ApprovalRequestsTab
+          requests={approvalRequests}
+          departments={departments}
+          status={approvalStatus}
+          setStatus={setApprovalStatus}
+          department={approvalDepartment}
+          setDepartment={setApprovalDepartment}
+          fromDate={fromDate}
+          setFromDate={setFromDate}
+          toDate={toDate}
+          setToDate={setToDate}
+          loading={approvalLoading}
+          updatingId={updatingId}
+          rejectingId={rejectingId}
+          setRejectingId={setRejectingId}
+          rejectionReason={rejectionReason}
+          setRejectionReason={setRejectionReason}
+          onUpdateApproval={updateApproval}
+        />
+      ) : (
+        <MonthlyAttendanceTab
+          employees={employees}
+          employee={monthlyEmployee}
+          employeeId={monthlyEmployeeId}
+          setEmployeeId={setMonthlyEmployeeId}
+          period={monthlyPeriod}
+          setPeriod={setMonthlyPeriod}
+          summary={monthlySummary}
+          loading={monthlyLoading}
+        />
+      )}
+    </div>
+  );
+}
+
+function MonthlyAttendanceTab({ employees, employee, employeeId, setEmployeeId, period, setPeriod, summary, loading }) {
+  const rows = summary?.records || [];
+  const stats = summary?.stats || {};
+
+  return (
+    <div className="space-y-5">
+      <Card className="p-5 sm:p-6">
+        <SectionHeader
+          eyebrow="Employee report"
+          title="Monthly Attendance"
+          description="Select an employee and month to view their complete attendance history."
+          actions={<Badge tone="blue">{rows.length} records</Badge>}
+        />
+        <div className="mt-5 grid gap-3 md:grid-cols-[minmax(240px,1fr)_220px]">
+          <AdminField label="Employee">
+            <select value={employeeId} onChange={(event) => setEmployeeId(event.target.value)} className={adminInputClass}>
+              <option value="">Select employee</option>
+              {employees.map((item) => <option key={item._id} value={item._id}>{item.name || "Employee"} / {item.employeeId || "No ID"}</option>)}
+            </select>
+          </AdminField>
+          <AdminField label="Month">
+            <input type="month" value={period} onChange={(event) => setPeriod(event.target.value)} className={adminInputClass} />
+          </AdminField>
+        </div>
+      </Card>
+
+      {loading ? (
+        <div className="grid gap-4 md:grid-cols-4">
+          {Array.from({ length: 4 }).map((_, index) => <Skeleton key={index} className="h-32" />)}
+        </div>
+      ) : (
+        <>
+          <div className="grid gap-4 md:grid-cols-4">
+            <AdminSummaryTile icon={CalendarDays} label="Attendance Records" value={stats.totalRecords || 0} tone="blue" />
+            <AdminSummaryTile icon={UserCheck} label="Present Days" value={stats.presentDays || 0} tone="emerald" />
+            <AdminSummaryTile icon={LogOut} label="Completed Days" value={stats.checkedOutDays || 0} tone="blue" />
+            <AdminSummaryTile icon={Clock3} label="Working Hours" value={stats.totalWorkingHours || "0.0"} tone="amber" />
+          </div>
+
+          <Card className="p-5 sm:p-6">
+            <SectionHeader
+              eyebrow={period ? formatMonthPeriod(period) : "Monthly history"}
+              title={employee?.name ? `${employee.name}'s Attendance` : "Select an employee"}
+              description={employee ? `${employee.employeeId || "No employee ID"} / ${employee.department || "Unassigned department"}` : "Choose an employee to load attendance records."}
+            />
+            <div className="mt-5 overflow-x-auto">
+              <table className="w-full min-w-[760px] text-left text-sm">
+                <thead className="border-b border-slate-200 text-xs uppercase tracking-[0.14em] text-slate-400 dark:border-slate-800">
+                  <tr>
+                    <th className="px-3 py-3">Date</th>
+                    <th className="px-3 py-3">Status</th>
+                    <th className="px-3 py-3">Clock In</th>
+                    <th className="px-3 py-3">Clock Out</th>
+                    <th className="px-3 py-3">Working Hours</th>
+                    <th className="px-3 py-3">Method</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((record) => (
+                    <tr key={record._id} className="border-b border-slate-100 text-slate-600 last:border-0 dark:border-slate-800 dark:text-slate-300">
+                      <td className="px-3 py-4 font-semibold text-slate-950 dark:text-white">{formatDate(record.date || record.createdAt)}</td>
+                      <td className="px-3 py-4"><Badge tone={getAttendanceTone(record)}>{getAttendanceStatus(record)}</Badge></td>
+                      <td className="px-3 py-4">{formatTime(record.checkIn)}</td>
+                      <td className="px-3 py-4">{formatTime(record.checkOut)}</td>
+                      <td className="px-3 py-4">{formatWorkingHours(record)}</td>
+                      <td className="px-3 py-4">{capitalize(String(record.method || "manual").replaceAll("_", " "))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {!rows.length && <div className="pt-5"><EmptyState icon={CalendarDays} title="No monthly attendance records" description="This employee has no attendance entries for the selected month." /></div>}
+            </div>
+          </Card>
+        </>
+      )}
+    </div>
+  );
+}
+
+function TabButton({ active, onClick, children }) {
+  return (
+    <button type="button" onClick={onClick} className={`inline-flex min-h-10 items-center gap-2 rounded-xl px-4 text-sm font-semibold transition ${active ? "bg-blue-600 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"}`}>
+      {children}
+    </button>
+  );
+}
+
+function AttendanceOverviewTab({ rows, summary, departments, date, setDate, departmentFilter, setDepartmentFilter, statusFilter, setStatusFilter, loading, updatingId, onUpdateAttendance }) {
+  return (
+    <div className="space-y-5">
+      <div className="grid gap-4 md:grid-cols-4">
+        <AdminSummaryTile icon={Users} label="Total Employees" value={summary.total} tone="blue" />
+        <AdminSummaryTile icon={UserCheck} label="Present Today" value={summary.present} tone="emerald" />
+        <AdminSummaryTile icon={UserMinus} label="Absent Today" value={summary.absent} tone="rose" />
+        <AdminSummaryTile icon={Coffee} label="On Leave" value={summary.onLeave} tone="blue" />
+      </div>
+
+      <Card className="p-5 sm:p-6">
+        <SectionHeader eyebrow="Overview" title="Daily Attendance" actions={<Badge tone="blue">{rows.length} records</Badge>} />
+        <div className="mt-5 grid gap-3 md:grid-cols-[180px_1fr_180px]">
+          <AdminField label="Date">
+            <input type="date" value={date} onChange={(event) => setDate(event.target.value)} className={adminInputClass} />
+          </AdminField>
+          <AdminField label="Department">
+            <select value={departmentFilter} onChange={(event) => setDepartmentFilter(event.target.value)} className={adminInputClass}>
+              <option value="all">All departments</option>
+              {departments.map((department) => <option key={department} value={department}>{department}</option>)}
+            </select>
+          </AdminField>
+          <AdminField label="Status">
+            <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className={adminInputClass}>
+              <option value="all">All status</option>
+              <option value="Present">Present</option>
+              <option value="Absent">Absent</option>
+              <option value="Late">Late</option>
+              <option value="On Leave">On Leave</option>
+            </select>
+          </AdminField>
+        </div>
+
+        <div className="mt-5 space-y-3">
+          {loading ? Array.from({ length: 4 }).map((_, index) => <Skeleton key={index} className="h-24" />) : rows.map((row) => (
+            <AttendanceManagementRow key={row.employee._id || row.employee.employeeId} row={row} updatingId={updatingId} onUpdateAttendance={onUpdateAttendance} />
+          ))}
+          {!loading && !rows.length && <EmptyState icon={Users} title="No attendance records found" description="Try changing the date or filters." />}
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+function AttendanceManagementRow({ row, updatingId, onUpdateAttendance }) {
+  const employee = row.employee;
+  return (
+    <div className="grid gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-950 xl:grid-cols-[minmax(220px,1.1fr)_minmax(160px,0.75fr)_minmax(330px,1fr)_minmax(180px,0.75fr)] xl:items-center">
+      <div className="flex min-w-0 items-center gap-3">
+        <EmployeePhoto employee={employee} />
+        <div className="min-w-0">
+          <p className="truncate font-semibold text-slate-950 dark:text-white">{employee.name || "Employee"}</p>
+          <p className="font-mono text-xs text-slate-500 dark:text-slate-400">{employee.employeeId || "EMS"}</p>
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Chip tone="blue">{employee.department || "Unassigned"}</Chip>
+        <Chip tone="emerald">{employee.designation || employee.role || "Employee"}</Chip>
+      </div>
+      <div className="grid grid-cols-3 gap-2 text-sm">
+        <AttendanceTimeTile label="In" value={formatTime(row.record?.checkIn)} />
+        <AttendanceTimeTile label="Out" value={formatTime(row.record?.checkOut)} />
+        <AttendanceTimeTile label="Hours" value={formatWorkingHours(row.record)} />
+      </div>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center lg:flex-col lg:items-stretch">
+        <Badge tone={attendanceStatusTone(row.status)}>{row.status}</Badge>
+        <div className="grid grid-cols-3 gap-1">
+          {["Present", "Absent", "On Leave"].map((status) => (
+            <button key={status} type="button" disabled={Boolean(updatingId)} onClick={() => onUpdateAttendance(row, status)} className="rounded-xl border border-slate-200 px-2 py-2 text-[11px] font-semibold text-slate-600 transition hover:border-blue-300 hover:text-blue-700 disabled:opacity-50 dark:border-slate-800 dark:text-slate-300 dark:hover:border-blue-500">
+              {status === "On Leave" ? "Leave" : status}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ApprovalRequestsTab({ requests, departments, status, setStatus, department, setDepartment, fromDate, setFromDate, toDate, setToDate, loading, updatingId, rejectingId, setRejectingId, rejectionReason, setRejectionReason, onUpdateApproval }) {
+  const statuses = ["all", "pending", "approved", "rejected"];
+  return (
+    <Card className="p-5 sm:p-6">
+      <SectionHeader eyebrow="Review" title="Check-in Approval Requests" actions={<Badge tone="amber">{requests.filter((request) => request.approvalStatus === "pending").length} pending</Badge>} />
+      <div className="mt-5 grid gap-3 xl:grid-cols-[minmax(260px,1fr)_160px_160px_220px]">
+        <div className="flex flex-wrap gap-2">
+          {statuses.map((item) => (
+            <button key={item} type="button" onClick={() => setStatus(item)} className={`rounded-full px-3 py-2 text-xs font-semibold capitalize transition ${status === item ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"}`}>
+              {item}
+            </button>
+          ))}
+        </div>
+        <input type="date" value={fromDate} onChange={(event) => setFromDate(event.target.value)} className={adminInputClass} aria-label="From date" />
+        <input type="date" value={toDate} onChange={(event) => setToDate(event.target.value)} className={adminInputClass} aria-label="To date" />
+        <select value={department} onChange={(event) => setDepartment(event.target.value)} className={adminInputClass} aria-label="Department">
+          <option value="all">All departments</option>
+          {departments.map((item) => <option key={item} value={item}>{item}</option>)}
+        </select>
+      </div>
+
+      <div className="mt-5 grid gap-4 lg:grid-cols-2">
+        {loading ? Array.from({ length: 4 }).map((_, index) => <Skeleton key={index} className="h-48" />) : requests.map((request) => (
+          <ApprovalRequestCard
+            key={request._id}
+            request={request}
+            updatingId={updatingId}
+            rejectingId={rejectingId}
+            setRejectingId={setRejectingId}
+            rejectionReason={rejectionReason}
+            setRejectionReason={setRejectionReason}
+            onUpdateApproval={onUpdateApproval}
+          />
+        ))}
+      </div>
+      {!loading && !requests.length && <div className="mt-5"><EmptyState icon={CheckCircle2} title="No approval requests found" description="Try changing status, date range, or department filters." /></div>}
+    </Card>
+  );
+}
+
+function ApprovalRequestCard({ request, updatingId, rejectingId, setRejectingId, rejectionReason, setRejectionReason, onUpdateApproval }) {
+  const employee = request.userId || request.employee || {};
+  const status = String(request.approvalStatus || "pending").toLowerCase();
+  const isPending = status === "pending";
+
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-950">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <EmployeePhoto employee={employee} />
+          <div className="min-w-0">
+            <p className="truncate font-semibold text-slate-950 dark:text-white">{employee.name || "Employee"}</p>
+            <p className="truncate font-mono text-xs text-slate-500 dark:text-slate-400">{employee.employeeId || "EMS"} / {employee.department || "Unassigned"}</p>
+          </div>
+        </div>
+        <Badge tone={approvalStatusTone(status)}>{capitalize(status)}</Badge>
+      </div>
+
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <StatusTile label="Requested Date" value={formatDate(request.checkInRequestedAt || request.createdAt)} />
+        <StatusTile label="Requested Time" value={formatTime(request.checkInRequestedAt || request.createdAt)} />
+      </div>
+      <div className="mt-3 rounded-2xl bg-slate-50 p-3 text-sm text-slate-600 dark:bg-slate-900 dark:text-slate-300">
+        {request.notes || request.reason || request.rejectionReason || "No note submitted."}
+      </div>
+      {(request.approvedBy || request.rejectedBy || request.approvalActionAt) && (
+        <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
+          Reviewed by {(request.approvedBy || request.rejectedBy)?.name || "Admin"} at {formatDate(request.approvalActionAt)} {formatTime(request.approvalActionAt)}
+        </p>
+      )}
+
+      {isPending && (
+        <div className="mt-4 flex flex-col gap-2">
+          <div className="grid grid-cols-2 gap-2">
+            <Button disabled={Boolean(updatingId)} onClick={() => onUpdateApproval(request, "Approved")} size="sm" icon={CheckCircle2}>Approve</Button>
+            <Button disabled={Boolean(updatingId)} onClick={() => setRejectingId(rejectingId === request._id ? "" : request._id)} variant="danger" size="sm" icon={XCircle}>Reject</Button>
+          </div>
+          {rejectingId === request._id && (
+            <div className="rounded-2xl border border-rose-200 bg-rose-50 p-3 dark:border-rose-500/20 dark:bg-rose-500/10">
+              <input value={rejectionReason} onChange={(event) => setRejectionReason(event.target.value)} placeholder="Rejection reason" className={adminInputClass} />
+              <Button disabled={Boolean(updatingId)} onClick={() => onUpdateApproval(request, "Rejected", rejectionReason)} variant="danger" size="sm" className="mt-2 w-full">Submit Rejection</Button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const adminInputClass = "h-11 w-full rounded-2xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 outline-none transition focus:border-blue-300 focus:ring-2 focus:ring-blue-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-blue-500 dark:focus:ring-blue-500/10";
+
+function AdminField({ label, children }) {
+  return (
+    <label className="min-w-0">
+      <span className="mb-1 block text-xs font-semibold uppercase tracking-[0.14em] text-slate-400">{label}</span>
+      {children}
+    </label>
+  );
+}
+
+function EmployeePhoto({ employee }) {
+  const src = getProfileImageUrl(employee);
+  return src ? (
+    <img src={src} alt={employee.name || "Employee"} className="h-11 w-11 shrink-0 rounded-full object-cover" />
+  ) : (
+    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-blue-50 text-sm font-bold text-blue-700 dark:bg-blue-500/10 dark:text-blue-300">
+      {initials(employee.name)}
+    </span>
+  );
+}
+
+function Chip({ tone = "blue", children }) {
+  const classes = {
+    blue: "bg-blue-50 text-blue-700 ring-blue-100 dark:bg-blue-500/10 dark:text-blue-300 dark:ring-blue-500/20",
+    emerald: "bg-emerald-50 text-emerald-700 ring-emerald-100 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-500/20"
+  };
+  return <span className={`max-w-full truncate rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ${classes[tone] || classes.blue}`}>{children}</span>;
+}
+
+function buildDailyAttendanceRows(employees = [], records = [], approvedLeaves = [], date = "", departmentFilter = "all") {
+  const recordMap = new Map();
+  const onLeaveEmployeeIds = new Set(
+    approvedLeaves
+      .filter((leave) => isLeaveActiveOnDate(leave, date))
+      .map((leave) => typeof leave.employee === "object" ? leave.employee?._id : leave.employee)
+      .filter(Boolean)
+      .map(String)
+  );
+
+  records.forEach((record) => {
+    const id = String(getRecordEmployeeId(record));
+    const current = recordMap.get(id);
+    if (!current || new Date(record.updatedAt || record.createdAt) > new Date(current.updatedAt || current.createdAt)) {
+      recordMap.set(id, record);
+    }
+  });
+
+  return employees
+    .filter((employee) => departmentFilter === "all" || employee.department === departmentFilter)
+    .map((employee) => {
+      const record = recordMap.get(String(employee._id));
+      const status = onLeaveEmployeeIds.has(String(employee._id)) ? "On Leave" : normalizeDisplayAttendanceStatus(record);
+      return { employee, record, status };
+    });
+}
+
+function isLeaveActiveOnDate(leave, date) {
+  if (!date || !leave?.startDate || !leave?.endDate) return false;
+  const selected = new Date(`${date}T00:00:00`);
+  const start = normalizeDate(leave.startDate);
+  const end = normalizeDate(leave.endDate);
+  return selected >= start && selected <= end;
+}
+
+function matchesDailyStatusFilter(status, filter) {
+  if (filter === "all") return true;
+  if (filter === "Present") return status === "Present" || status === "Late";
+  return status === filter;
+}
+
+function buildDailySummary(employees = [], rows = [], departmentFilter = "all") {
+  const scopedEmployees = employees.filter((employee) => departmentFilter === "all" || employee.department === departmentFilter);
+  return {
+    total: scopedEmployees.length,
+    present: rows.filter((row) => ["Present", "Late"].includes(row.status)).length,
+    absent: rows.filter((row) => row.status === "Absent").length,
+    onLeave: rows.filter((row) => row.status === "On Leave").length
+  };
+}
+
+function normalizeDisplayAttendanceStatus(record) {
+  if (!record) return "Absent";
+  const status = String(record.status || "").toLowerCase();
+  if (status.includes("leave")) return "On Leave";
+  if (status.includes("absent")) return "Absent";
+  if (status.includes("late") || isLateRecord(record)) return "Late";
+  return "Present";
+}
+
+function attendanceStatusTone(status) {
+  const tones = {
+    Present: "emerald",
+    Absent: "rose",
+    Late: "amber",
+    "On Leave": "blue"
+  };
+  return tones[status] || "slate";
+}
+
+function approvalStatusTone(status) {
+  const tones = {
+    pending: "amber",
+    approved: "emerald",
+    rejected: "rose"
+  };
+  return tones[status] || "slate";
+}
+
+function formatWorkingHours(record) {
+  if (!record?.checkIn || !record?.checkOut) return "--";
+  const diff = new Date(record.checkOut).getTime() - new Date(record.checkIn).getTime();
+  if (diff <= 0) return "--";
+  const hours = Math.floor(diff / 3600000);
+  const minutes = Math.floor((diff % 3600000) / 60000);
+  return `${hours}h ${minutes}m`;
+}
+
+function capitalize(value = "") {
+  return String(value).charAt(0).toUpperCase() + String(value).slice(1);
+}
+
+function formatMonthPeriod(period = "") {
+  const [year, month] = period.split("-").map(Number);
+  if (!year || !month) return "Monthly history";
+  return new Date(year, month - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" });
+}
+
+function AdminSummaryTile({ icon, label, value, tone }) {
+  const IconComponent = icon;
+  const colors = {
+    blue: "bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300",
+    emerald: "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300",
+    amber: "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300",
+    rose: "bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300"
+  };
+
+  return (
+    <Card className="p-4">
+      <span className={`flex h-10 w-10 items-center justify-center rounded-xl ${colors[tone] || colors.blue}`}>
+        <IconComponent size={18} />
+      </span>
+      <p className="mt-4 text-2xl font-bold text-slate-950 dark:text-white">{value}</p>
+      <p className="mt-1 text-sm font-semibold text-slate-500 dark:text-slate-400">{label}</p>
+    </Card>
+  );
+}
+
+function EmployeeApprovalPanel({ today, workingHours, pendingApproval, rejectedRequest, clockedIn }) {
+  const steps = [
+    {
+      label: "Request",
+      detail: today?.checkInRequestedAt ? formatTime(today.checkInRequestedAt) : "Not sent",
+      complete: Boolean(today?.checkInRequestedAt || today?.checkIn),
+      tone: "blue"
+    },
+    {
+      label: "Admin Review",
+      detail: pendingApproval ? "Waiting" : rejectedRequest ? "Rejected" : today?.checkIn ? "Approved" : "Open",
+      complete: Boolean(today?.approvalStatus === "approved" || today?.checkIn),
+      tone: pendingApproval ? "amber" : rejectedRequest ? "rose" : "emerald"
+    },
+    {
+      label: "Work Session",
+      detail: clockedIn ? workingHours : today?.checkOut ? "Completed" : "Locked",
+      complete: Boolean(clockedIn || today?.checkOut),
+      tone: clockedIn ? "emerald" : "slate"
+    }
+  ];
+
+  return (
+    <Motion.section variants={itemMotion}>
+      <Card className="border-white/70 bg-white/85 p-5 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/85 sm:p-6">
+        <SectionHeader
+          eyebrow="Approval flow"
+          title="Your Clock-In Request"
+          description="Employee clock-in is recorded only after admin approval from the backend."
+          actions={<Badge tone={pendingApproval ? "amber" : rejectedRequest ? "rose" : clockedIn ? "emerald" : "slate"}>{getAttendanceStatus(today)}</Badge>}
+        />
+        <div className="mt-5 grid gap-3 md:grid-cols-3">
+          {steps.map((step, index) => (
+            <div key={step.label} className="rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950">
+              <div className="flex items-center justify-between gap-3">
+                <span className={`flex h-10 w-10 items-center justify-center rounded-xl ${step.complete ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300" : "bg-white text-slate-500 dark:bg-slate-900 dark:text-slate-300"}`}>
+                  {step.complete ? <CheckCircle2 size={17} /> : index + 1}
+                </span>
+                <Badge tone={step.tone}>{step.complete ? "Done" : step.detail}</Badge>
+              </div>
+              <p className="mt-4 font-semibold text-slate-950 dark:text-white">{step.label}</p>
+              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{step.detail}</p>
+            </div>
+          ))}
+        </div>
+        {rejectedRequest && (
+          <div className="mt-4 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300">
+            {today?.rejectionReason || "Admin rejected the previous clock-in request. Send a new request when ready."}
+          </div>
+        )}
+      </Card>
+    </Motion.section>
   );
 }
 
@@ -790,7 +1706,7 @@ function AttendanceFilters({ query, setQuery, statusFilter, setStatusFilter, dep
         <Search size={16} className="text-slate-400" />
         <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={isAdmin ? "Search employee, ID, department, status" : "Search date, status, or time"} className="w-full bg-transparent text-sm text-slate-700 placeholder:text-slate-400 outline-none dark:text-slate-100" aria-label="Search attendance history" />
       </div>
-      <FilterSelect icon={Filter} label="Status" value={statusFilter} onChange={setStatusFilter} options={[["all", "All status"], ["checked in", "Checked in"], ["checked out", "Checked out"], ["late", "Late"], ["absent", "Absent"], ["on leave", "On leave"], ["remote", "Remote"]]} />
+      <FilterSelect icon={Filter} label="Status" value={statusFilter} onChange={setStatusFilter} options={[["all", "All status"], ["pending approval", "Pending approval"], ["rejected", "Rejected"], ["checked in", "Checked in"], ["checked out", "Checked out"], ["late", "Late"], ["absent", "Absent"], ["on leave", "On leave"], ["remote", "Remote"]]} />
       <FilterSelect icon={BriefcaseBusiness} label="Department" value={departmentFilter} onChange={setDepartmentFilter} options={[["all", "All departments"], ...departments.map((department) => [department, department])]} disabled={!isAdmin} />
       <FilterSelect icon={Clock3} label="Shift" value={shiftFilter} onChange={setShiftFilter} options={[["all", "All shifts"], ["ontime", "On time"], ["late", "Late"]]} />
       <label className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-3 py-2 shadow-sm dark:border-slate-800 dark:bg-slate-950">
@@ -816,7 +1732,7 @@ function FilterSelect({ icon, value, onChange, options, disabled = false }) {
 function AttendanceTable({ rows, employeeMap, user, isAdmin }) {
   const headers = isAdmin
     ? ["Photo", "Employee Name", "Employee ID", "Department", "Attendance Status", "Check In Time", "Check Out Time", "Total Working Hours", "Shift Status", "Late Entry Status", "Actions"]
-    : ["Date", "Check In Time", "Check Out Time", "Total Working Hours", "Attendance Status", "Shift Status", "Actions"];
+    : ["Date", "Request Status", "Requested At", "Approved Check In", "Check Out", "Work Hours", "Decision", "Shift Status"];
 
   return (
     <div className="mt-5 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
@@ -848,18 +1764,20 @@ function AttendanceTable({ rows, employeeMap, user, isAdmin }) {
                     </>
                   )}
                   {!isAdmin && <td className="px-4 py-4 font-medium text-slate-800 dark:text-slate-100">{formatDate(record.createdAt)}</td>}
-                  <td className="px-4 py-4"><Badge tone={statusTone(getAttendanceStatus(record))}>{getAttendanceStatus(record)}</Badge></td>
+                  <td className="px-4 py-4"><Badge tone={getAttendanceTone(record)}>{getAttendanceStatus(record)}</Badge></td>
+                  {!isAdmin && <td className="px-4 py-4 text-slate-600 dark:text-slate-300">{formatTime(record.checkInRequestedAt || record.createdAt)}</td>}
                   <td className="px-4 py-4 text-slate-600 dark:text-slate-300">{formatTime(record.checkIn)}</td>
                   <td className="px-4 py-4 text-slate-600 dark:text-slate-300">{formatTime(record.checkOut)}</td>
                   <td className="px-4 py-4 text-slate-600 dark:text-slate-300">{getWorkingDuration(record)}</td>
+                  {!isAdmin && <td className="px-4 py-4"><Badge tone={getApprovalTone(record)}>{getApprovalLabel(record)}</Badge></td>}
                   <td className="px-4 py-4"><Badge tone={isLateRecord(record) ? "amber" : "emerald"}>{getShiftStatus(record)}</Badge></td>
                   {isAdmin && <td className="px-4 py-4"><Badge tone={isLateRecord(record) ? "amber" : "slate"}>{isLateRecord(record) ? "Late" : "On Time"}</Badge></td>}
-                  <td className="px-4 py-4">
+                  {isAdmin && <td className="px-4 py-4">
                     <div className="flex gap-2">
                       <Button variant="outline" size="sm" icon={History}>View</Button>
                       {isAdmin && <Button variant="outline" size="sm" icon={Edit3}>Edit</Button>}
                     </div>
-                  </td>
+                  </td>}
                 </tr>
               );
             })}
@@ -1044,19 +1962,28 @@ function LiveActivityFeed({ events }) {
 }
 
 function LiveRow({ record, employee }) {
+  const pending = record.approvalStatus === "pending";
+  const rejected = record.approvalStatus === "rejected";
+  const badgeTone = pending ? "amber" : rejected ? "rose" : isLateRecord(record) ? "amber" : "emerald";
+  const avatarClass = pending
+    ? "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300"
+    : rejected
+      ? "bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300"
+      : "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300";
+
   return (
     <div className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-950">
       <div className="flex min-w-0 items-center gap-3">
-        <span className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 text-sm font-bold text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
-          <span className="absolute right-0 top-0 h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-slate-950" />
+        <span className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl text-sm font-bold ${avatarClass}`}>
+          {!pending && !rejected && <span className="absolute right-0 top-0 h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-slate-950" />}
           {initials(employee.name)}
         </span>
         <div className="min-w-0">
           <p className="truncate font-semibold text-slate-950 dark:text-white">{employee.name || "Employee"}</p>
-          <p className="truncate text-sm text-slate-500 dark:text-slate-400">{formatTime(record.checkIn)} / {employee.department || getWorkMode(record)}</p>
+          <p className="truncate text-sm text-slate-500 dark:text-slate-400">{formatTime(record.checkIn || record.checkInRequestedAt)} / {employee.department || getWorkMode(record)}</p>
         </div>
       </div>
-      <Badge tone={isLateRecord(record) ? "amber" : "emerald"}>{isLateRecord(record) ? "Late" : "On time"}</Badge>
+      <Badge tone={badgeTone}>{getAttendanceStatus(record)}</Badge>
     </div>
   );
 }
@@ -1069,7 +1996,7 @@ function DailyDetail({ record, employee }) {
           <p className="font-semibold text-slate-950 dark:text-white">{employee.name || "Attendance record"}</p>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{formatTime(record.checkIn)} - {formatTime(record.checkOut)} / {getWorkingDuration(record)}</p>
         </div>
-        <Badge tone={statusTone(getAttendanceStatus(record))}>{getAttendanceStatus(record)}</Badge>
+        <Badge tone={getAttendanceTone(record)}>{getAttendanceStatus(record)}</Badge>
       </div>
       <div className="mt-3 grid gap-2 text-sm sm:grid-cols-3">
         <StatusTile label="Mode" value={getWorkMode(record)} />
@@ -1137,6 +2064,15 @@ function StatusTile({ label, value }) {
   );
 }
 
+function AttendanceTimeTile({ label, value }) {
+  return (
+    <div className="min-w-0 rounded-2xl bg-slate-50 px-3 py-3 dark:bg-slate-900">
+      <p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-400">{label}</p>
+      <p className="mt-1 whitespace-nowrap font-semibold text-slate-950 dark:text-white">{value || "--"}</p>
+    </div>
+  );
+}
+
 function Legend({ color, label }) {
   return <span className="inline-flex items-center gap-2"><span className={`h-2.5 w-2.5 rounded-full ${color}`} />{label}</span>;
 }
@@ -1175,7 +2111,7 @@ function upsertAttendanceRecord(records = [], nextRecord) {
     ? records.map((record) => (String(record._id) === recordId ? { ...record, ...nextRecord } : record))
     : [nextRecord, ...records];
 
-  return nextRecords.sort((a, b) => new Date(b.createdAt || b.checkIn || 0) - new Date(a.createdAt || a.checkIn || 0));
+  return nextRecords.sort((a, b) => new Date(getRecordDate(b) || 0) - new Date(getRecordDate(a) || 0));
 }
 
 function buildActivityEvent(event = {}) {
@@ -1186,6 +2122,9 @@ function buildActivityEvent(event = {}) {
   const tones = {
     checked_in: "emerald",
     checked_out: "blue",
+    approval_requested: "amber",
+    approval_approved: "emerald",
+    approval_rejected: "rose",
     absent: "rose",
     on_leave: "amber",
     remote: "blue"
@@ -1201,6 +2140,8 @@ function buildActivityEvent(event = {}) {
 
 function getAttendanceStatus(record) {
   if (!record) return "Not marked";
+  if (isPendingClockIn(record)) return "Pending Approval";
+  if (isRejectedClockIn(record)) return "Rejected";
   const status = String(record.status || "").toLowerCase();
   if (status.includes("leave")) return "On Leave";
   if (status.includes("remote")) return "Remote";
@@ -1212,11 +2153,50 @@ function getAttendanceStatus(record) {
   return "Absent";
 }
 
+function getAttendanceTone(record) {
+  if (isPendingClockIn(record)) return "amber";
+  if (isRejectedClockIn(record)) return "rose";
+  return statusTone(getAttendanceStatus(record));
+}
+
 function getShiftStatus(record) {
+  if (isPendingClockIn(record)) return "Pending Approval";
+  if (isRejectedClockIn(record)) return "Rejected";
   if (!record?.checkIn) return "Not Started";
   if (isLateRecord(record)) return "Late Shift";
   if (record.checkIn && record.checkOut) return "Completed";
   return "Active Shift";
+}
+
+function getApprovalLabel(record) {
+  const status = String(record?.approvalStatus || "").toLowerCase();
+  if (status === "pending") return "Waiting admin";
+  if (status === "approved") return "Approved";
+  if (status === "rejected") return "Rejected";
+  if (status === "not_required") return "Direct";
+  return "Open";
+}
+
+function getApprovalTone(record) {
+  const status = String(record?.approvalStatus || "").toLowerCase();
+  if (status === "pending") return "amber";
+  if (status === "approved") return "emerald";
+  if (status === "rejected") return "rose";
+  return "slate";
+}
+
+function isPendingClockIn(record) {
+  if (!record) return false;
+  const status = String(record.approvalStatus || "").toLowerCase();
+  return status === "pending" || Boolean(record.checkInRequestedAt && !record.checkIn && status !== "rejected");
+}
+
+function isRejectedClockIn(record) {
+  return String(record?.approvalStatus || "").toLowerCase() === "rejected";
+}
+
+function getRecordDate(record) {
+  return record?.checkInRequestedAt || record?.createdAt || record?.date || record?.checkIn || record?.updatedAt;
 }
 
 function getWorkMode(record) {
@@ -1252,16 +2232,64 @@ function estimateBreakTime(duration) {
 function isLateRecord(record) {
   if (!record?.checkIn) return false;
   const checkIn = new Date(record.checkIn);
-  return checkIn.getHours() > shiftStartHour || (checkIn.getHours() === shiftStartHour && checkIn.getMinutes() > 15) || String(record.status || "").toLowerCase().includes("late");
+  const shift = getShiftConfig(getRecordShiftDetails(record));
+  const currentMinutes = checkIn.getHours() * 60 + checkIn.getMinutes();
+  const overnightLateMinutes = shift.overnight && currentMinutes <= shift.endMinutes
+    ? currentMinutes + 24 * 60 - shift.startMinutes
+    : Math.max(0, currentMinutes - shift.startMinutes);
+  return overnightLateMinutes > 15 || String(record.status || "").toLowerCase().includes("late");
 }
 
-function isToday(value) {
+function isCurrentShiftDay(record) {
+  const value = getRecordDate(record);
   if (!value) return false;
-  return normalizeDate(value).toDateString() === normalizeDate(new Date()).toDateString();
+  const shift = getShiftConfig(getRecordShiftDetails(record));
+  const shiftDate = new Date(value);
+  const now = new Date();
+
+  if (shift.overnight && now.getHours() * 60 + now.getMinutes() <= shift.endMinutes) {
+    now.setDate(now.getDate() - 1);
+  }
+
+  return normalizeDate(shiftDate).toDateString() === normalizeDate(now).toDateString();
+}
+
+function getRecordShiftDetails(record) {
+  if (record?.userId && typeof record.userId === "object") return record.userId.shiftDetails;
+  if (record?.employee && typeof record.employee === "object") return record.employee.shiftDetails;
+  return record?.shiftDetails || "";
+}
+
+function getShiftConfig(shiftDetails = "") {
+  const normalized = String(shiftDetails || "").trim().toLowerCase();
+  const shift = normalized.includes("us shift") || normalized === "us"
+    ? attendanceShifts.us
+    : normalized.includes("uk shift") || normalized === "uk"
+      ? attendanceShifts.uk
+      : attendanceShifts.day;
+  const overnight = shift.endMinutes < shift.startMinutes;
+  const durationMinutes = overnight
+    ? 24 * 60 - shift.startMinutes + shift.endMinutes
+    : shift.endMinutes - shift.startMinutes;
+  return { ...shift, overnight, durationHours: durationMinutes / 60 };
+}
+
+function formatShiftTiming(shiftDetails = "") {
+  const shift = getShiftConfig(shiftDetails);
+  const format = (minutes) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+  return `${shift.label} - ${format(shift.startMinutes)} to ${format(shift.endMinutes)}`;
+}
+
+function isWithinAssignedShiftWindow(value = new Date(), shift = attendanceShifts.day) {
+  const date = new Date(value);
+  const currentMinutes = date.getHours() * 60 + date.getMinutes();
+  if (shift.overnight) return currentMinutes >= shift.startMinutes || currentMinutes <= shift.endMinutes;
+  return currentMinutes >= shift.startMinutes && currentMinutes <= shift.endMinutes;
 }
 
 function normalizeDate(value) {
-  const date = new Date(value);
+  const date = value ? new Date(value) : new Date();
+  if (Number.isNaN(date.getTime())) return normalizeDate(new Date());
   date.setHours(0, 0, 0, 0);
   return date;
 }
@@ -1306,7 +2334,7 @@ function buildCalendar(records = [], selectedDate) {
   const monthEnd = new Date(today.getFullYear(), today.getMonth() + 1, 0);
   const recordMap = new Map();
   records.forEach((record) => {
-    const key = normalizeDate(record.createdAt || record.checkIn).toDateString();
+    const key = normalizeDate(getRecordDate(record)).toDateString();
     const current = recordMap.get(key) || [];
     current.push(record);
     recordMap.set(key, current);
@@ -1343,7 +2371,7 @@ function buildWorkHourTrend(records = []) {
   const source = records.slice(0, 10).reverse();
   if (!source.length) return fallbackSeries("hours", 10, 7);
   return source.map((record) => ({
-    label: new Date(record.createdAt || record.checkIn).toLocaleDateString(undefined, { day: "2-digit" }),
+    label: new Date(getRecordDate(record)).toLocaleDateString(undefined, { day: "2-digit" }),
     hours: Number(durationToHours(getWorkingDuration(record)).toFixed(1))
   }));
 }
@@ -1351,8 +2379,8 @@ function buildWorkHourTrend(records = []) {
 function buildAttendanceTrend(records = []) {
   const grouped = new Map();
   records.forEach((record) => {
-    const key = normalizeDate(record.createdAt || record.checkIn).toISOString();
-    const row = grouped.get(key) || { date: new Date(record.createdAt || record.checkIn), present: 0, late: 0, absent: 0, score: 0 };
+    const key = normalizeDate(getRecordDate(record)).toISOString();
+    const row = grouped.get(key) || { date: new Date(getRecordDate(record)), present: 0, late: 0, absent: 0, score: 0 };
     if (isLateRecord(record)) row.late += 1;
     if (record.checkIn) row.present += 1;
     if (String(record.status || "").toLowerCase().includes("absent")) row.absent += 1;
@@ -1381,24 +2409,28 @@ function buildDepartmentTrend(records = [], employeeMap) {
   const rows = Array.from(grouped.values()).slice(0, 6);
   return rows.length ? rows : [
     { department: "Product", present: 8, late: 1 },
-    { department: "HR", present: 4, late: 0 },
+    { department: "People Ops", present: 4, late: 0 },
     { department: "Sales", present: 6, late: 2 }
   ];
 }
 
 function buildStatusBreakdown(records = []) {
   const counts = records.reduce((acc, record) => {
-    if (isLateRecord(record)) acc.Late += 1;
+    if (isPendingClockIn(record)) acc.Pending += 1;
+    else if (isRejectedClockIn(record)) acc.Rejected += 1;
+    else if (isLateRecord(record)) acc.Late += 1;
     else if (String(record.status || "").toLowerCase().includes("absent")) acc.Absent += 1;
     else if (record.checkOut) acc.Completed += 1;
     else if (record.checkIn) acc.Active += 1;
     return acc;
-  }, { Active: 0, Completed: 0, Late: 0, Absent: 0 });
+  }, { Active: 0, Completed: 0, Late: 0, Absent: 0, Pending: 0, Rejected: 0 });
   const data = [
     { name: "Active", value: counts.Active, color: "#2563EB" },
     { name: "Completed", value: counts.Completed, color: "#10B981" },
     { name: "Late", value: counts.Late, color: "#F59E0B" },
-    { name: "Absent", value: counts.Absent, color: "#EF4444" }
+    { name: "Absent", value: counts.Absent, color: "#EF4444" },
+    { name: "Pending", value: counts.Pending, color: "#8B5CF6" },
+    { name: "Rejected", value: counts.Rejected, color: "#64748B" }
   ];
   return data.some((item) => item.value) ? data : data.map((item, index) => ({ ...item, value: index === 1 ? 1 : 0 }));
 }

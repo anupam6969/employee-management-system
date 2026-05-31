@@ -39,7 +39,7 @@ const chartColors = ["#2563EB", "#10B981", "#F59E0B", "#EF4444", "#7C3AED", "#0F
 export default function SmartAttendanceSystem({ onAttendanceMarked }) {
   const { t } = useTranslation();
   const { user } = useAuth();
-  const isAdmin = ["admin", "hr"].includes(String(user?.role || "").toLowerCase());
+  const isAdmin = String(user?.role || "").toLowerCase() === "admin";
   const [tab, setTab] = useState("face");
   const tabs = [
     { id: "face", label: t("attendance.face"), icon: Camera },
@@ -58,7 +58,7 @@ export default function SmartAttendanceSystem({ onAttendanceMarked }) {
       <div className="flex flex-col gap-4 border-b border-slate-200 p-5 dark:border-slate-800 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <Badge tone="blue">AI + IoT</Badge>
+            <Badge tone="blue">IoT enabled</Badge>
             <Badge tone="emerald">JWT secured</Badge>
           </div>
           <h2 className="mt-3 text-2xl font-bold text-slate-950 dark:text-white">{t("attendance.smartTitle")}</h2>
@@ -131,13 +131,13 @@ function FaceAttendancePanel({ onAttendanceMarked }) {
     await runFaceAction(async () => {
       if (!hasFace) throw new Error("Register your face before marking face attendance.");
       const descriptor = await captureDescriptor();
-      await api.post("/attendance", {
+      const { data } = await api.post("/attendance", {
         action,
         method: "face_recognition",
         faceEmbedding: descriptor.embedding,
         liveness: descriptor.liveness
       });
-      setMessage(action === "checkout" ? "Face checkout saved." : "Face attendance marked.");
+      setMessage(data?.message || (action === "checkout" ? "Face checkout saved." : "Face attendance marked."));
       onAttendanceMarked?.();
     });
   };
@@ -272,7 +272,7 @@ function RFIDScanPanel({ onAttendanceMarked }) {
     setMessage("");
     try {
       const { data } = await api.post("/rfid/scan", { cardNumber: cardNumber.trim(), action: "checkin" });
-      setMessage(`${data.employee?.name || "Employee"} marked ${data.attendance?.status || "Present"}.`);
+      setMessage(data.message || `${data.employee?.name || "Employee"} marked ${data.attendance?.status || "Present"}.`);
       setCardNumber("");
       onAttendanceMarked?.();
     } catch (err) {
@@ -354,7 +354,7 @@ function SmartAttendanceLogs() {
       <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5 dark:border-slate-800 dark:bg-slate-950">
         <div className="flex items-center justify-between">
           <h3 className="text-lg font-bold text-slate-950 dark:text-white">Attendance Analytics</h3>
-          <Button onClick={load} variant="outline" size="sm" icon={RefreshCw}>Refresh</Button>
+          <Button disabled={loading} onClick={load} variant="outline" size="sm" icon={RefreshCw}>{loading ? "Refreshing..." : "Refresh"}</Button>
         </div>
         <div className="mt-5 h-64">
           {loading ? (

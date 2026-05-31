@@ -2,21 +2,19 @@ import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
 import api from "../lib/api";
 
 export const fetchAdminAnalytics = createAsyncThunk("analytics/fetchAdmin", async () => {
-  const [summaryRes, monthlyRes, moodRes] = await Promise.all([
+  const [summaryRes, monthlyRes] = await Promise.all([
     api.get("/dashboard/summary"),
-    api.get("/reports/monthly"),
-    api.get("/moods")
+    api.get("/reports/monthly")
   ]);
   return {
     summary: summaryRes.data,
-    monthlyReport: monthlyRes.data,
-    moods: moodRes.data || []
+    monthlyReport: monthlyRes.data
   };
 });
 
 const analyticsSlice = createSlice({
   name: "analytics",
-  initialState: { summary: null, monthlyReport: null, moods: [], loading: false, error: "" },
+  initialState: { summary: null, monthlyReport: null, loading: false, error: "" },
   reducers: {},
   extraReducers: (builder) => {
     builder
@@ -28,7 +26,6 @@ const analyticsSlice = createSlice({
         state.loading = false;
         state.summary = action.payload.summary;
         state.monthlyReport = action.payload.monthlyReport;
-        state.moods = action.payload.moods;
       })
       .addCase(fetchAdminAnalytics.rejected, (state, action) => {
         state.loading = false;

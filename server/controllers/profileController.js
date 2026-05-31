@@ -110,7 +110,7 @@ export const deleteProfileImage = async (req, res) => {
 export const getAllEmployeeProfiles = async (req, res) => {
   try {
     const role = String(req.user.role || "").toLowerCase();
-    if (!["admin", "hr"].includes(role)) {
+    if (role !== "admin") {
       return res.status(403).json({ message: "Access denied" });
     }
 

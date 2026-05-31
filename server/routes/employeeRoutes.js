@@ -6,14 +6,14 @@ import {
   updateEmployee
 } from "../controllers/employeeController.js";
 import { verifyToken } from "../middleware/authMiddleware.js";
-import { isAdmin, isManager } from "../middleware/roleMiddleware.js";
+import { isAdminOnly } from "../middleware/roleMiddleware.js";
 
 const router = express.Router();
 
 router.use(verifyToken);
 router.get("/", getEmployees);
-router.post("/", isManager, createEmployee);
+router.post("/", isAdminOnly, createEmployee);
 router.put("/:id", updateEmployee);
-router.delete("/:id", isManager, deleteEmployee);
+router.delete("/:id", isAdminOnly, deleteEmployee);
 
 export default router;

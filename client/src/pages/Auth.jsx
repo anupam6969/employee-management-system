@@ -82,11 +82,11 @@ export default function Auth({ mode = "login" }) {
             Run people operations from a calm, connected workspace.
           </h1>
           <p className="mt-5 max-w-xl text-base leading-7 text-slate-300">
-            Profiles, attendance, leave, payroll, documents, reporting, and AI signals are organized into a production-ready HRMS experience.
+            Profiles, attendance, leave, payroll, documents, and reporting are organized into a production-ready HRMS experience.
           </p>
 
           <div className="mt-8 grid gap-3 sm:grid-cols-3">
-            <Feature title="Role-based" detail="Admin, HR, and employee access flows." />
+            <Feature title="Role-based" detail="Admin and employee access flows." />
             <Feature title="Operational" detail="Approvals, payroll, reports, and attendance." />
             <Feature title="Scalable" detail="Reusable UI patterns for new modules." />
           </div>
@@ -110,10 +110,7 @@ export default function Auth({ mode = "login" }) {
                   <Input label="Full name" name="name" value={form.name} onChange={handleChange} />
                   <Input label="Department" name="department" value={form.department} onChange={handleChange} />
                   <Select label="Role" name="role" value={form.role} onChange={handleChange}>
-                    <option value="super_admin">Super Admin</option>
                     <option value="employee">Employee</option>
-                    <option value="manager">Manager</option>
-                    <option value="hr">HR</option>
                     <option value="admin">Admin</option>
                   </Select>
                 </>

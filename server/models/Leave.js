@@ -8,7 +8,7 @@ const schema = new mongoose.Schema({
   },
   leaveType: {
     type: String,
-    enum: ["paid", "sick", "casual", "medical", "emergency"],
+    enum: ["paid", "earned", "sick", "casual", "medical", "emergency", "unpaid"],
     required: true
   },
   startDate: { type: Date, required: true },

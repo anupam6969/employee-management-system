@@ -3,9 +3,7 @@ import mongoose from "mongoose";
 const leaveBalanceSchema = new mongoose.Schema({
   paid: { type: Number, default: 18 },
   sick: { type: Number, default: 10 },
-  casual: { type: Number, default: 7 },
-  medical: { type: Number, default: 10 },
-  emergency: { type: Number, default: 5 }
+  casual: { type: Number, default: 7 }
 }, { _id: false });
 
 const faceProfileSchema = new mongoose.Schema({
@@ -32,6 +30,17 @@ const emergencyContactSchema = new mongoose.Schema({
   phone: { type: String, default: "", trim: true }
 }, { _id: false });
 
+const payrollDetailsSchema = new mongoose.Schema({
+  basicSalary: { type: Number, default: 0 },
+  hra: { type: Number, default: 0 },
+  specialAllowance: { type: Number, default: 0 },
+  pfContribution: { type: Number, default: 12 },
+  bankName: { type: String, default: "", trim: true },
+  bankAccount: { type: String, default: "", trim: true },
+  pan: { type: String, default: "", trim: true },
+  status: { type: String, enum: ["Active", "On Hold", "Exited"], default: "Active" }
+}, { _id: false });
+
 const schema = new mongoose.Schema({
   employeeId: {
     type: String,
@@ -43,7 +52,7 @@ const schema = new mongoose.Schema({
   name: { type: String, required: true, trim: true },
   email: { type: String, unique: true, required: true, trim: true },
   password: { type: String, required: true },
-  role: { type: String, enum: ["super_admin", "admin", "hr", "manager", "employee"], default: "employee" },
+  role: { type: String, enum: ["admin", "employee"], default: "employee" },
   designation: { type: String, default: "", trim: true },
   gender: { type: String, default: "", trim: true },
   projectId: { type: String, default: "", trim: true },
@@ -77,6 +86,7 @@ const schema = new mongoose.Schema({
   webAuthnCredentials: [webAuthnCredentialSchema],
   webAuthnChallenge: { type: String, default: "" },
   profileImage: { type: String, default: null }, // Path to profile image
+  payrollDetails: { type: payrollDetailsSchema, default: () => ({}) },
   refreshTokenHash: { type: String, default: "" },
   lastSeenAt: { type: Date, default: Date.now }
 }, { timestamps: true });

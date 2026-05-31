@@ -13,7 +13,7 @@ const schema = new mongoose.Schema({
   },
   category: {
     type: String,
-    enum: ["self", "manager", "hr", "peer"],
+    enum: ["self", "admin", "peer"],
     default: "self"
   },
   message: { type: String, required: true, trim: true },

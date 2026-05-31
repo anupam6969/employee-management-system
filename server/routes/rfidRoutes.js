@@ -1,6 +1,6 @@
 import express from "express";
 import { verifyToken } from "../middleware/authMiddleware.js";
-import { isManager } from "../middleware/roleMiddleware.js";
+import { isAdminOnly } from "../middleware/roleMiddleware.js";
 import {
   issueCard,
   scanCard,
@@ -26,7 +26,7 @@ const verifyRfidService = (req, res, next) => {
 };
 
 // Issue new card (admin only)
-router.post("/cards", verifyToken, isManager, issueCard);
+router.post("/cards", verifyToken, isAdminOnly, issueCard);
 
 // Scan card and mark attendance
 router.post("/scan", verifyToken, scanCard);
@@ -34,7 +34,7 @@ router.post("/scan/device", verifyRfidService, scanCard);
 
 // Get all cards
 router.get("/cards", verifyToken, getAllCards);
-router.put("/cards/:cardId/status", verifyToken, isManager, updateCardStatus);
+router.put("/cards/:cardId/status", verifyToken, isAdminOnly, updateCardStatus);
 
 // Get employee's card
 router.get("/cards/employee/:employeeId", verifyToken, getEmployeeCard);
@@ -49,7 +49,7 @@ router.get("/my-card", verifyToken, (req, res, next) => {
 router.put("/cards/:cardId/lost", verifyToken, reportCardLost);
 
 // Replace lost card
-router.post("/cards/:cardId/replace", verifyToken, isManager, replaceCard);
+router.post("/cards/:cardId/replace", verifyToken, isAdminOnly, replaceCard);
 
 // Get card usage history
 router.get("/cards/:cardId/history", verifyToken, getCardUsageHistory);

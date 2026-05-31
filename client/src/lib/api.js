@@ -5,27 +5,20 @@ const api = axios.create({
   withCredentials: true
 });
 
-api.interceptors.request.use((config) => {
-  const token = localStorage.getItem("token");
-
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
-  }
-
-  return config;
-});
-
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
     const originalRequest = error.config;
-    const refreshToken = localStorage.getItem("refreshToken");
 
-    if (error.response?.status === 401 && refreshToken && !originalRequest._retry) {
+    if (
+      error.response?.status === 401 &&
+      !originalRequest._retry &&
+      !originalRequest.url?.includes("/auth/refresh") &&
+      !originalRequest.url?.includes("/auth/login") &&
+      !originalRequest.url?.includes("/auth/register")
+    ) {
       originalRequest._retry = true;
-      const { data } = await api.post("/auth/refresh", { refreshToken });
-      localStorage.setItem("token", data.token);
-      originalRequest.headers.Authorization = `Bearer ${data.token}`;
+      await api.post("/auth/refresh");
       return api(originalRequest);
     }
 

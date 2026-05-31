@@ -22,14 +22,12 @@ import {
   IdCard,
   Mail,
   MapPin,
-  MoreHorizontal,
   Phone,
   Plus,
   Search,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
-  Trash2,
   UserCheck,
   UserRound,
   Users,
@@ -38,6 +36,7 @@ import {
 } from "lucide-react";
 import Layout from "../components/Layout";
 import api from "../lib/api";
+import { getProfileImageUrl } from "../lib/assetUrl";
 import Avatar from "../components/ui/Avatar";
 import Badge from "../components/ui/Badge";
 import Button from "../components/ui/Button";
@@ -104,7 +103,6 @@ export default function Employees() {
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [statusTarget, setStatusTarget] = useState(null);
-  const [actionMenu, setActionMenu] = useState("");
   const [query, setQuery] = useState("");
   const [departmentFilter, setDepartmentFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -323,14 +321,10 @@ export default function Employees() {
               departments={departments}
             />
 
-            <EmployeeTable
+            <EmployeeGrid
               employees={visibleEmployees}
-              actionMenu={actionMenu}
-              setActionMenu={setActionMenu}
               onView={openProfile}
               onEdit={openEdit}
-              onDelete={setDeleteTarget}
-              onStatus={setStatusTarget}
             />
 
             <div className="mt-4 flex flex-col gap-3 border-t border-slate-200 pt-4 text-sm dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between">
@@ -404,7 +398,7 @@ function HeroSection({ onCreate, employees, analytics }) {
               Live employee records
             </span>
           </div>
-          <h1 className="mt-5 max-w-4xl text-3xl font-bold tracking-tight sm:text-5xl">Admin employee management, upgraded for modern HR teams.</h1>
+          <h1 className="mt-5 max-w-4xl text-3xl font-bold tracking-tight sm:text-5xl">Admin employee management, upgraded for modern teams.</h1>
           <p className="mt-4 max-w-3xl text-sm leading-6 text-blue-100 sm:text-base">
             Add, edit, suspend, activate, inspect profiles, verify documents, and track each employee lifecycle from a single premium command center.
           </p>
@@ -528,71 +522,85 @@ function FilterSelect({ icon, value, onChange, children }) {
   );
 }
 
-function EmployeeTable({ employees, actionMenu, setActionMenu, onView, onEdit, onDelete, onStatus }) {
+function EmployeeGrid({ employees, onView, onEdit }) {
   return (
-    <div id="employee-table" className="mt-5 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[980px] text-left text-sm">
-          <thead className="bg-slate-50 text-slate-500 dark:bg-slate-950 dark:text-slate-400">
-            <tr className="border-b border-slate-200 dark:border-slate-800">
-              {["Employee", "Employee ID", "Department", "Designation", "Status", "Joining Date", "Actions"].map((header) => (
-                <th key={header} className="px-4 py-3 font-semibold">{header}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {employees.map((employee) => (
-              <tr key={employee._id} className="border-b border-slate-100 transition last:border-0 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/50">
-                <td className="px-4 py-4"><EmployeeIdentity employee={employee} /></td>
-                <td className="px-4 py-4 font-semibold text-slate-700 dark:text-slate-200">{employee.employeeId || "--"}</td>
-                <td className="px-4 py-4 text-slate-600 dark:text-slate-300">{employee.department || "--"}</td>
-                <td className="px-4 py-4 text-slate-600 dark:text-slate-300">{employee.designation || employee.role || "--"}</td>
-                <td className="px-4 py-4"><Badge tone={statusTone(employee.status)}>{employee.status || "Active"}</Badge></td>
-                <td className="px-4 py-4 text-slate-600 dark:text-slate-300">{formatDate(employee.dateOfJoining)}</td>
-                <td className="px-4 py-4">
-                  <div className="relative">
-                    <Button variant="outline" size="sm" onClick={() => setActionMenu(actionMenu === employee._id ? "" : employee._id)} icon={MoreHorizontal}>Actions</Button>
-                    <AnimatePresence>
-                      {actionMenu === employee._id && (
-                        <Motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }} className="absolute right-0 z-20 mt-2 w-56 rounded-2xl border border-slate-200 bg-white p-2 shadow-lift dark:border-slate-800 dark:bg-slate-900">
-                          <ActionItem icon={Eye} label="View Employee" onClick={() => { setActionMenu(""); onView(employee); }} />
-                          <ActionItem icon={Edit3} label="Edit Employee" onClick={() => { setActionMenu(""); onEdit(employee); }} />
-                          <ActionItem icon={employee.status === "Active" ? ShieldAlert : ShieldCheck} label={employee.status === "Active" ? "Suspend Employee" : "Activate Employee"} onClick={() => { setActionMenu(""); onStatus(employee); }} />
-                          <ActionItem icon={Trash2} label="Delete Employee" danger onClick={() => { setActionMenu(""); onDelete(employee); }} />
-                        </Motion.div>
-                      )}
-                    </AnimatePresence>
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+    <div id="employee-table" className="mt-5">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-[14px]">
+        {employees.map((employee) => <EmployeeCard key={employee._id} employee={employee} onView={onView} onEdit={onEdit} />)}
       </div>
       {!employees.length && <div className="p-5"><EmptyState icon={Users} title="No employees found" description="Try changing search or filters." /></div>}
     </div>
   );
 }
 
-function EmployeeIdentity({ employee }) {
+function EmployeeCard({ employee, onView, onEdit }) {
+  const photoUrl = employeePhotoUrl(employee);
+  const joiningDate = getEmployeeJoiningDate(employee);
+
   return (
-    <div className="flex items-center gap-3">
-      <Avatar name={employee.name} size="sm" />
-      <div>
-        <p className="font-semibold text-slate-950 dark:text-white">{employee.name}</p>
-        <p className="text-xs text-slate-500 dark:text-slate-400">{employee.email}</p>
+    <article className="flex min-h-[300px] flex-col rounded-2xl border border-slate-200 bg-white p-4 text-center shadow-sm transition-[transform,box-shadow] duration-150 ease-in-out hover:-translate-y-[3px] hover:border-slate-300 hover:shadow-[0_6px_20px_rgba(0,0,0,0.07)] dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700">
+      <div className="flex flex-col items-center">
+        <div className="relative h-[60px] w-[60px]">
+          <img src={photoUrl} alt={employee.name || "Employee"} className="h-[60px] w-[60px] rounded-full object-cover" />
+          <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-white bg-emerald-500 dark:border-slate-900" title={employee.status || "Active"} />
+        </div>
+        <h3 className="mt-3 w-full truncate text-[14px] font-medium text-slate-950 dark:text-white">{employee.name || "--"}</h3>
+        <p className="mt-1 w-full truncate text-[11px] text-slate-500 dark:text-slate-400">{employee.email || "--"}</p>
+        <p className="mt-2 w-full truncate font-mono text-[11px] text-slate-400 dark:text-slate-500">{employee.employeeId || "--"}</p>
       </div>
-    </div>
+
+      <div className="mt-4 flex flex-wrap justify-center gap-2">
+        <span className="max-w-full truncate rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 ring-1 ring-blue-100 dark:bg-blue-500/10 dark:text-blue-300 dark:ring-blue-500/20">
+          {employee.department || "--"}
+        </span>
+        <span className="max-w-full truncate rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-100 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-500/20">
+          {employee.designation || employee.role || "--"}
+        </span>
+      </div>
+
+      <div className="mt-4 flex items-center justify-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300">
+        <CalendarDays size={14} className="shrink-0 text-slate-400" />
+        <span>{formatEmployeeJoiningDate(joiningDate)}</span>
+      </div>
+
+      <div className="mt-auto border-t border-slate-100 pt-3 dark:border-slate-800">
+        <div className="grid grid-cols-2 gap-2">
+          <Button variant="outline" size="sm" onClick={() => onView(employee)} icon={Eye} className="rounded-xl px-2">View</Button>
+          <Button variant="outline" size="sm" onClick={() => onEdit(employee)} icon={Edit3} className="rounded-xl px-2">Edit</Button>
+        </div>
+      </div>
+    </article>
   );
 }
 
-function ActionItem({ icon, label, onClick, danger = false }) {
-  const Icon = icon;
-  return (
-    <button type="button" onClick={onClick} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold transition ${danger ? "text-rose-600 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-500/10" : "text-slate-600 hover:bg-slate-50 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"}`}>
-      <Icon size={16} /> {label}
-    </button>
-  );
+function employeePhotoUrl(employee) {
+  return employee.photoUrl
+    || employee.photo
+    || employee.avatarUrl
+    || employee.profileImageUrl
+    || getProfileImageUrl(employee)
+    || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(employee.name || "Employee")}`;
+}
+
+function getEmployeeJoiningDate(employee) {
+  return employee.joiningDate
+    || employee.dateOfJoining
+    || employee.joinDate
+    || employee.joinedAt
+    || employee.employment?.joiningDate
+    || employee.employment?.dateOfJoining
+    || null;
+}
+
+function formatEmployeeJoiningDate(value) {
+  if (!value) return "--";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "--";
+  return date.toLocaleDateString("en-US", {
+    month: "short",
+    day: "2-digit",
+    year: "numeric"
+  });
 }
 
 function EmployeeFormModal({ open, form, setForm, step, setStep, editing, saving, onClose, onSubmit }) {
@@ -662,7 +670,6 @@ function RoleStep({ form, setForm }) {
       <Input label="Designation" value={form.designation} onChange={(event) => setForm({ ...form, designation: event.target.value })} />
       <Select label="Role" value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value })}>
         <option value="Employee">Employee</option>
-        <option value="hr">HR</option>
         <option value="admin">Admin</option>
       </Select>
       <Select label="Status" value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value })}>
@@ -672,7 +679,11 @@ function RoleStep({ form, setForm }) {
       <Input label="Date of Joining" type="date" value={form.dateOfJoining} onChange={(event) => setForm({ ...form, dateOfJoining: event.target.value })} />
       <Input label="Project ID" required={false} value={form.projectId} onChange={(event) => setForm({ ...form, projectId: event.target.value })} />
       <Input label="Salary" required={false} type="number" value={form.salary} onChange={(event) => setForm({ ...form, salary: event.target.value })} />
-      <Input label="Shift Details" required={false} value={form.shiftDetails} onChange={(event) => setForm({ ...form, shiftDetails: event.target.value })} />
+      <Select label="Shift Details" required={false} value={form.shiftDetails} onChange={(event) => setForm({ ...form, shiftDetails: event.target.value })}>
+        <option value="">Day Shift - 10:00 to 18:00</option>
+        <option value="UK Shift - 13:00 to 22:00">UK Shift - 13:00 to 22:00</option>
+        <option value="US Shift - 20:00 to 05:00">US Shift - 20:00 to 05:00</option>
+      </Select>
     </>
   );
 }

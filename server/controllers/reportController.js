@@ -37,7 +37,7 @@ export const updateReport = async (req, res) => {
   }
 
   const report = await Report.findByIdAndUpdate(req.params.id, req.body, {
-    new: true,
+    returnDocument: "after",
     runValidators: true
   });
 
@@ -97,7 +97,7 @@ const toCsv = (summary) => [
 
 const toPdfBuffer = (summary, month, year) => {
   const lines = [
-    `Monthly HR Report ${month}/${year}`,
+    `Monthly Workforce Report ${month}/${year}`,
     `Attendance Records: ${summary.attendanceRecords}`,
     `Late Check-ins: ${summary.lateCheckIns}`,
     `Face Verified Check-ins: ${summary.faceVerifiedCheckIns}`,

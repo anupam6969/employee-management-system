@@ -18,9 +18,9 @@ const Admin = lazy(() => import("./pages/Admin"));
 const Auth = lazy(() => import("./pages/Auth"));
 const Employees = lazy(() => import("./pages/Employees"));
 const Leaves = lazy(() => import("./pages/Leaves"));
+const LeaveManagement = lazy(() => import("./pages/LeaveManagement"));
 const Holidays = lazy(() => import("./pages/Holidays"));
 const Documents = lazy(() => import("./pages/Documents"));
-const AIWorkspace = lazy(() => import("./pages/AIWorkspace"));
 
 function App() {
   return (
@@ -70,9 +70,7 @@ function App() {
           path="/payroll"
           element={
             <ProtectedRoute>
-              <AdminRoute>
-                <Payroll />
-              </AdminRoute>
+              <Payroll />
             </ProtectedRoute>
           }
         />
@@ -98,7 +96,19 @@ function App() {
           path="/leaves"
           element={
             <ProtectedRoute>
-              <Leaves />
+              <EmployeeRoute>
+                <Leaves />
+              </EmployeeRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/leave-management"
+          element={
+            <ProtectedRoute>
+              <AdminRoute>
+                <LeaveManagement />
+              </AdminRoute>
             </ProtectedRoute>
           }
         />
@@ -115,14 +125,6 @@ function App() {
           element={
             <ProtectedRoute>
               <Documents />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/ai"
-          element={
-            <ProtectedRoute>
-              <AIWorkspace />
             </ProtectedRoute>
           }
         />

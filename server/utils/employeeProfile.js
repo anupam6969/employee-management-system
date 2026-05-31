@@ -29,8 +29,15 @@ export const normalizeStringArray = (value) => {
   return [];
 };
 
+export const normalizeRole = (role) =>
+  String(role || "").trim().toLowerCase() === "admin" ? "admin" : "employee";
+
 export const sanitizeEmployeePayload = (payload = {}) => {
   const nextPayload = { ...payload };
+
+  if ("role" in payload) {
+    nextPayload.role = normalizeRole(payload.role);
+  }
 
   if ("skills" in payload) {
     nextPayload.skills = normalizeStringArray(payload.skills);
@@ -70,9 +77,7 @@ export const normalizeLeaveBalance = (value = {}) => {
   return {
     paid: Number(paidSource ?? 18),
     sick: Number(source?.sick ?? 10),
-    casual: Number(source?.casual ?? 7),
-    medical: Number(source?.medical ?? 10),
-    emergency: Number(source?.emergency ?? 5)
+    casual: Number(source?.casual ?? 7)
   };
 };
 
@@ -94,6 +99,7 @@ export const serializeEmployee = (employee) => {
   const source = typeof employee.toObject === "function" ? employee.toObject() : employee;
   return {
     ...source,
+    role: normalizeRole(source.role),
     leaveBalance: normalizeLeaveBalance(source.leaveBalance),
     profileCompletion: getProfileCompletion(source)
   };

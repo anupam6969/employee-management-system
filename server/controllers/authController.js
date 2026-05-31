@@ -1,28 +1,10 @@
 import User from "../models/User.js";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
-import { serializeEmployee } from "../utils/employeeProfile.js";
+import { normalizeRole, serializeEmployee } from "../utils/employeeProfile.js";
+import { clearAuthCookies, refreshCookieName, setAccessCookie, setRefreshCookie } from "../utils/authCookies.js";
 
-const refreshCookieName = "ems_refresh_token";
-const allowedRoles = ["super_admin", "admin", "hr", "manager", "employee"];
-
-const setRefreshCookie = (res, refreshToken) => {
-  res.cookie(refreshCookieName, refreshToken, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
-    maxAge: Number(process.env.REFRESH_COOKIE_MAX_AGE_MS || 7 * 24 * 60 * 60 * 1000)
-  });
-};
-
-const clearRefreshCookie = (res) => {
-  res.clearCookie(refreshCookieName, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: process.env.NODE_ENV === "production" ? "none" : "lax"
-  });
-};
-
+const allowedRoles = ["admin", "employee"];
 const signAccessToken = (user) =>
   jwt.sign(
     { id: user._id, role: String(user.role || "employee").toLowerCase(), email: user.email, name: user.name },
@@ -38,6 +20,7 @@ const signRefreshToken = (user) =>
   );
 
 const persistRefreshToken = async (user) => {
+  user.role = normalizeRole(user.role);
   const refreshToken = signRefreshToken(user);
   user.refreshTokenHash = await bcrypt.hash(refreshToken, 10);
   await user.save();
@@ -68,8 +51,9 @@ export const register = async (req, res) => {
   const serializedUser = serializeEmployee(safeUser);
   const token = signAccessToken(safeUser);
 
+  setAccessCookie(res, token);
   setRefreshCookie(res, refreshToken);
-  res.status(201).json({ user: serializedUser, token, refreshToken });
+  res.status(201).json({ user: serializedUser });
 };
 
 export const login = async (req, res) => {
@@ -96,12 +80,13 @@ export const login = async (req, res) => {
   delete safeUser.password;
   delete safeUser.refreshTokenHash;
 
+  setAccessCookie(res, token);
   setRefreshCookie(res, refreshToken);
-  res.json({ user: serializeEmployee(safeUser), token, refreshToken });
+  res.json({ user: serializeEmployee(safeUser) });
 };
 
 export const refresh = async (req, res) => {
-  const refreshToken = req.cookies?.[refreshCookieName] || req.body.refreshToken;
+  const refreshToken = req.cookies?.[refreshCookieName];
 
   if (!refreshToken) {
     return res.status(400).json({ message: "Refresh token is required" });
@@ -120,13 +105,16 @@ export const refresh = async (req, res) => {
     return res.status(401).json({ message: "Invalid refresh token" });
   }
 
+  user.role = normalizeRole(user.role);
+  await user.save();
   const token = signAccessToken(user);
-  res.json({ token });
+  setAccessCookie(res, token);
+  res.json({ user: serializeEmployee(user) });
 };
 
 export const logout = async (req, res) => {
   await User.findByIdAndUpdate(req.user.id, { refreshTokenHash: "" });
-  clearRefreshCookie(res);
+  clearAuthCookies(res);
   res.json({ message: "Logged out successfully" });
 };
 
@@ -134,7 +122,7 @@ export const getCurrentUser = async (req, res) => {
   const user = await User.findByIdAndUpdate(
     req.user.id,
     { lastSeenAt: new Date() },
-    { new: true }
+    { returnDocument: "after" }
   ).select("-password -refreshTokenHash");
 
   if (!user) {

@@ -1,7 +1,7 @@
 import Document from "../models/Document.js";
 import User from "../models/User.js";
 
-const canManageDocuments = (role) => ["admin", "hr"].includes(role);
+const canManageDocuments = (role) => String(role || "").toLowerCase() === "admin";
 
 const getFileUrl = (req) => {
   if (req.file?.path?.startsWith("http")) return req.file.path;
@@ -88,7 +88,7 @@ export const updateDocument = async (req, res) => {
   }
 
   const updated = await Document.findByIdAndUpdate(req.params.id, updates, {
-    new: true,
+    returnDocument: "after",
     runValidators: true
   })
     .populate({ path: "employee", select: "name email department role" })

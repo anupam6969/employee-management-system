@@ -5,7 +5,7 @@ export default function EmployeeRoute({ children }) {
   const { user } = useAuth();
   const role = String(user?.role || "").toLowerCase();
 
-  if (["super_admin", "admin", "hr", "manager"].includes(role)) {
+  if (role === "admin") {
     return <Navigate to="/admin" replace />;
   }
 

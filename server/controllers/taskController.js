@@ -56,7 +56,7 @@ export const updateTask = async (req, res) => {
     ? { status: req.body.status }
     : { ...req.body, priority: req.body.priority ? String(req.body.priority).toLowerCase() : req.body.priority };
 
-  const task = await Task.findByIdAndUpdate(req.params.id, payload, { new: true });
+  const task = await Task.findByIdAndUpdate(req.params.id, payload, { returnDocument: "after" });
 
   if (!task) {
     return res.status(404).json({ message: "Task not found" });

@@ -3,7 +3,8 @@ import bcrypt from "bcryptjs";
 import { sanitizeEmployeePayload, serializeEmployee } from "../utils/employeeProfile.js";
 
 export const getEmployees = async (req, res) => {
-  const query = req.query.role ? { role: req.query.role } : {};
+  const role = String(req.query.role || "").trim().toLowerCase();
+  const query = ["admin", "employee"].includes(role) ? { role } : {};
   const employees = await User.find(query).select("-password").sort({ createdAt: -1 });
   res.json(employees.map(serializeEmployee));
 };
@@ -21,7 +22,7 @@ export const createEmployee = async (req, res) => {
 };
 
 export const updateEmployee = async (req, res) => {
-  const canManageEmployee = ["admin", "hr"].includes(req.user.role);
+  const canManageEmployee = req.user.role === "admin";
 
   if (!canManageEmployee && req.user.id !== req.params.id) {
     return res.status(403).json({ message: "Access denied" });
@@ -40,7 +41,7 @@ export const updateEmployee = async (req, res) => {
   }
 
   const employee = await User.findByIdAndUpdate(req.params.id, payload, {
-    new: true,
+    returnDocument: "after",
     runValidators: true
   }).select("-password");
 

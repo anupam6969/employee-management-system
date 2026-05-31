@@ -1,8 +1,10 @@
 import express from "express";
 import {
   applyLeave,
+  getAdminLeaveRequests,
   getLeaveBalance,
   getLeaveRequests,
+  patchAdminLeaveRequest,
   updateLeaveStatus
 } from "../controllers/leaveController.js";
 import { verifyToken } from "../middleware/authMiddleware.js";
@@ -12,8 +14,10 @@ const router = express.Router();
 
 router.use(verifyToken);
 router.get("/", getLeaveRequests);
+router.get("/requests", isAdmin, getAdminLeaveRequests);
 router.get("/balance", getLeaveBalance);
 router.post("/", applyLeave);
+router.patch("/requests/:id", isAdmin, patchAdminLeaveRequest);
 router.patch("/:id/status", isAdmin, updateLeaveStatus);
 
 export default router;

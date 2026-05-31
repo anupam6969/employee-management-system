@@ -86,9 +86,10 @@ export default function AttendanceHistory() {
           <h3 className="text-lg font-semibold">Attendance History</h3>
           <button
             onClick={fetchAttendance}
-            className="px-3 py-1 text-sm bg-blue-600 text-white rounded hover:bg-blue-700"
+            disabled={loading}
+            className="px-3 py-1 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            Refresh
+            {loading ? "Refreshing..." : "Refresh"}
           </button>
         </div>
 

@@ -42,6 +42,7 @@ import {
 } from "lucide-react";
 import Layout from "../components/Layout";
 import api from "../lib/api";
+import { getProfileImageUrl } from "../lib/assetUrl";
 import { useAuth } from "../context/AuthContext";
 import { formatDate } from "../utils/format";
 import Badge from "../components/ui/Badge";
@@ -72,9 +73,6 @@ const itemMotion = {
   visible: { opacity: 1, y: 0, transition: { duration: 0.22, ease: "easeOut" } }
 };
 
-const chartGrid = "rgba(148, 163, 184, 0.18)";
-const chartAxis = "#64748B";
-
 export default function Leaves() {
   const { user } = useAuth();
   const [balance, setBalance] = useState(null);
@@ -84,16 +82,15 @@ export default function Leaves() {
   const [submitting, setSubmitting] = useState(false);
   const [loading, setLoading] = useState(true);
   const [step, setStep] = useState(1);
-  const [query, setQuery] = useState("");
+  const [query] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState("all");
   const [departmentFilter, setDepartmentFilter] = useState("all");
-  const [dateFilter, setDateFilter] = useState("");
+  const [dateFilter] = useState("");
   const [message, setMessage] = useState("");
   const [selectedLeave, setSelectedLeave] = useState(null);
   const [adminComment, setAdminComment] = useState("");
-  const [socketConnected, setSocketConnected] = useState(false);
-  const [activityFeed, setActivityFeed] = useState([]);
+  const [activeTab, setActiveTab] = useState("overview");
 
   const isAdmin = user?.role === "admin";
 
@@ -155,11 +152,10 @@ export default function Leaves() {
     const socket = getSocket();
 
     const handleConnect = () => {
-      setSocketConnected(true);
       if (user?._id || user?.id) socket.emit("join", user._id || user.id);
     };
 
-    const handleDisconnect = () => setSocketConnected(false);
+    const handleDisconnect = () => {};
 
     const handleLeaveUpdate = async (event) => {
       if (event?.leave?._id) {
@@ -167,7 +163,6 @@ export default function Leaves() {
         setSelectedLeave((current) => current?._id === event.leave._id ? event.leave : current);
       }
 
-      setActivityFeed((current) => [buildLeaveActivity(event), ...current].slice(0, 8));
       setMessage(event?.message || "Leave workflow updated in real time.");
 
       if (!isAdmin) {
@@ -230,11 +225,8 @@ export default function Leaves() {
 
   const totalBalance = Object.values(balance || {}).reduce((sum, value) => sum + Number(value || 0), 0);
   const requestedDays = getRequestedDays(form.startDate, form.endDate);
-  const availability = buildTeamAvailability(leaves);
   const calendarDays = buildLeaveCalendar(leaves, displayHolidays);
   const balanceChart = buildBalanceChart(balance);
-  const trendChart = buildLeaveTrend(leaves);
-  const statusMix = buildStatusMix(leaves);
 
   const handleApply = async (event) => {
     event.preventDefault();
@@ -269,45 +261,34 @@ export default function Leaves() {
     await loadData();
   };
 
+  if (!isAdmin) {
+    return (
+      <EmployeeLeaveWorkspace
+        user={user}
+        leaves={leaves}
+        holidays={upcomingHolidays}
+        calendarDays={calendarDays}
+        balanceChart={balanceChart}
+        totalBalance={totalBalance}
+        form={form}
+        setForm={setForm}
+        step={step}
+        setStep={setStep}
+        requestedDays={requestedDays}
+        submitting={submitting}
+        loading={loading}
+        message={message}
+        selectedLeave={selectedLeave}
+        setSelectedLeave={setSelectedLeave}
+        onSubmit={handleApply}
+      />
+    );
+  }
+
   return (
     <Layout>
-      <Motion.div variants={pageMotion} initial="hidden" animate="visible" className="mx-auto max-w-[1600px] space-y-6">
-        <Motion.section variants={itemMotion} className="overflow-hidden rounded-2xl border border-white/70 bg-white/80 shadow-soft backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/80">
-          <div className="grid gap-0 xl:grid-cols-[1.25fr_0.75fr]">
-            <div className="p-5 sm:p-7 lg:p-8">
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge tone="blue">Leave workspace</Badge>
-                <Badge tone={pendingApprovals.length ? "amber" : "emerald"}>{pendingApprovals.length} pending</Badge>
-                <Badge tone="slate">{upcomingHolidays.length} holidays</Badge>
-              </div>
-              <div className="mt-6 max-w-3xl">
-                <p className="text-sm font-semibold text-slate-500 dark:text-slate-400">{isAdmin ? "Approval Command Center" : `Hi ${user?.name || "there"}`}</p>
-                <h1 className="mt-2 text-3xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-4xl">
-                  Plan time away without losing operational visibility.
-                </h1>
-                <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-600 dark:text-slate-300 sm:text-base">
-                  Manage requests, balances, approval flow, team coverage, holidays, and leave analytics from one calm enterprise workspace.
-                </p>
-              </div>
-              <div className="mt-7 grid gap-3 sm:grid-cols-3">
-                <HeroMetric icon={Plane} label={isAdmin ? "Open queue" : "Leave balance"} value={isAdmin ? pendingApprovals.length : `${totalBalance}d`} tone="blue" />
-                <HeroMetric icon={CheckCircle2} label="Approved" value={approvedLeaves.length} tone="emerald" />
-                <HeroMetric icon={CalendarDays} label="Upcoming holidays" value={upcomingHolidays.length} tone="amber" />
-              </div>
-            </div>
-
-            <div className="border-t border-slate-200 bg-slate-50/80 p-5 dark:border-slate-800 dark:bg-slate-950/60 sm:p-7 xl:border-l xl:border-t-0">
-              <SectionLabel icon={Sparkles} title="Real-time leave status" />
-              <div className="mt-5 space-y-3">
-                <BriefRow label="Pending" value={pendingApprovals.length} tone="amber" />
-                <BriefRow label="Approved" value={approvedLeaves.length} tone="emerald" />
-                <BriefRow label="Rejected" value={rejectedLeaves.length} tone="rose" />
-                <BriefRow label="Coverage risk" value={availability.riskLabel} tone={availability.riskTone} />
-              </div>
-            </div>
-          </div>
-        </Motion.section>
-
+      <Motion.div variants={pageMotion} initial="hidden" animate="visible" className="leave-page mx-auto max-w-[1600px] space-y-5">
+        <PageHeader title="Leave Management" />
         {message && (
           <Motion.div variants={itemMotion} className="rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-medium text-blue-700 dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-300">
             {message}
@@ -315,211 +296,49 @@ export default function Leaves() {
         )}
 
         {loading ? (
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-6">
-            {Array.from({ length: isAdmin ? 6 : 4 }).map((_, index) => <Skeleton key={index} className="h-32" />)}
+          <div className="grid gap-[14px] md:grid-cols-5">
+            {Array.from({ length: 5 }).map((_, index) => <Skeleton key={index} className="h-32" />)}
           </div>
         ) : (
-          <Motion.section variants={itemMotion} className={`grid gap-4 md:grid-cols-2 ${isAdmin ? "xl:grid-cols-6" : "xl:grid-cols-4"}`}>
-            {isAdmin ? (
-              <>
-                <KpiCard icon={Inbox} title="Total Leave Requests" value={leaves.length} detail="All employee requests" tone="blue" data={trendChart.map((item) => item.requests)} />
-                <KpiCard icon={Clock3} title="Pending Approvals" value={pendingApprovals.length} detail="Awaiting admin decision" tone="amber" data={[1, 2, 3, pendingApprovals.length]} />
-                <KpiCard icon={CheckCircle2} title="Approved Leaves" value={approvedLeaves.length} detail={`${getApprovalRate(leaves)}% approval rate`} tone="emerald" data={buildMiniSeries(approvedLeaves.length)} />
-                <KpiCard icon={X} title="Rejected Leaves" value={rejectedLeaves.length} detail="Declined requests" tone="rose" data={buildMiniSeries(rejectedLeaves.length)} />
-                <KpiCard icon={Users} title="Employees On Leave" value={employeesOnLeave.length} detail="Currently away today" tone="blue" data={buildMiniSeries(employeesOnLeave.length)} />
-                <KpiCard icon={CalendarCheck} title="Upcoming Holidays" value={upcomingHolidays.length} detail="National/company calendar" tone="amber" data={buildMiniSeries(upcomingHolidays.length)} />
-              </>
-            ) : (
-              <>
-                <KpiCard icon={Clock3} title="Pending Requests" value={pendingApprovals.length} detail="Awaiting decision" tone="amber" />
-                <KpiCard icon={ShieldCheck} title="Approval Rate" value={`${getApprovalRate(leaves)}%`} detail={`${approvedLeaves.length} approved total`} tone="emerald" />
-                <KpiCard icon={TimerReset} title="Requested Days" value={`${sumDays(leaves)}d`} detail="Across visible records" tone="blue" />
-                <KpiCard icon={Users} title="Team Availability" value={`${availability.available}%`} detail={availability.riskLabel} tone={availability.riskTone} />
-              </>
-            )}
-          </Motion.section>
+          <StatRow
+            total={leaves.length}
+            pending={pendingApprovals.length}
+            approved={approvedLeaves.length}
+            rejected={rejectedLeaves.length}
+            onLeave={employeesOnLeave.length}
+          />
         )}
 
-        <Motion.section variants={itemMotion} className="grid gap-6 xl:grid-cols-[0.82fr_1.18fr]">
-          <Card className="border-white/70 bg-white/80 p-5 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/80 sm:p-6">
-            {isAdmin ? (
-              <ApprovalSummary pendingApprovals={pendingApprovals} processed={approvedLeaves.length + rejectedLeaves.length} />
-            ) : (
-              <ApplyLeaveCard
-                form={form}
-                setForm={setForm}
-                step={step}
-                setStep={setStep}
-                requestedDays={requestedDays}
-                submitting={submitting}
-                onSubmit={handleApply}
-              />
-            )}
-          </Card>
+        <TabBar activeTab={activeTab} setActiveTab={setActiveTab} pendingCount={pendingApprovals.length} />
 
-          <div className="grid gap-6">
-            {!isAdmin && (
-              <Card className="border-white/70 bg-white/80 p-5 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/80 sm:p-6">
-                <SectionHeader eyebrow="Balance" title="Leave Balance Overview" description="Circular usage indicators for each leave type." />
-                <div className="mt-6 grid gap-4 md:grid-cols-3">
-                  {balanceChart.map((item) => <BalanceTracker key={item.name} item={item} />)}
-                </div>
-              </Card>
-            )}
+        <Motion.section variants={itemMotion}>
+          {activeTab === "overview" && (
+            <CurrentLeaveList leaves={employeesOnLeave} />
+          )}
 
+          {activeTab === "requests" && (
             <Card className="border-white/70 bg-white/80 p-5 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/80 sm:p-6">
-              <SectionHeader eyebrow="Calendar" title="Leave Calendar" description="Interactive month view with leave and holiday highlights." actions={<Badge tone="blue">{new Date().toLocaleString(undefined, { month: "long" })}</Badge>} />
+              <LeaveRequestFilters
+                statusFilter={statusFilter}
+                setStatusFilter={setStatusFilter}
+                typeFilter={typeFilter}
+                setTypeFilter={setTypeFilter}
+                departmentFilter={departmentFilter}
+                setDepartmentFilter={setDepartmentFilter}
+                departments={departments}
+                leaveTypes={leaveTypes}
+                isAdmin={isAdmin}
+              />
+              <LeaveTable rows={filteredLeaves} user={user} isAdmin={isAdmin} onStatusChange={handleStatusChange} onView={(leave) => { setSelectedLeave(leave); setAdminComment(leave.adminComment || ""); }} />
+            </Card>
+          )}
+
+          {activeTab === "holidays" && (
+            <Card className="border-white/70 bg-white/80 p-5 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/80 sm:p-6">
+              <SectionHeader title="Holiday Calendar" actions={<Badge tone="blue">{new Date().toLocaleString(undefined, { month: "long" })}</Badge>} />
               <LeaveCalendar days={calendarDays} />
             </Card>
-          </div>
-        </Motion.section>
-
-        <Motion.section variants={itemMotion} className="grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
-          <Card className="border-white/70 bg-white/80 p-5 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/80 sm:p-6">
-            <SectionHeader eyebrow="Requests" title={isAdmin ? "All Leave Requests" : "My Leave Requests"} description="Search, filter, audit status, and act on pending approvals." actions={<Badge tone="blue">{filteredLeaves.length} shown</Badge>} />
-            <div className="mt-5 grid gap-3 lg:grid-cols-[minmax(0,1.35fr)_repeat(4,minmax(150px,0.5fr))]">
-              <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-3 py-2 shadow-sm dark:border-slate-800 dark:bg-slate-950">
-                <Search size={16} className="text-slate-400" />
-                <input
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                  placeholder="Search employee, reason, dates, status"
-                  className="w-full bg-transparent text-sm text-slate-700 placeholder:text-slate-400 dark:text-slate-100"
-                  aria-label="Search leave requests"
-                />
-              </div>
-              <label className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-3 py-2 shadow-sm dark:border-slate-800 dark:bg-slate-950">
-                <Filter size={16} className="text-slate-400" />
-                <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="w-full bg-transparent text-sm font-medium text-slate-700 dark:text-slate-100" aria-label="Filter leave status">
-                  <option value="all">All statuses</option>
-                  <option value="pending">Pending</option>
-                  <option value="approved">Approved</option>
-                  <option value="rejected">Rejected</option>
-                </select>
-              </label>
-              <label className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-3 py-2 shadow-sm dark:border-slate-800 dark:bg-slate-950">
-                <Plane size={16} className="text-slate-400" />
-                <select value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)} className="w-full bg-transparent text-sm font-medium text-slate-700 dark:text-slate-100" aria-label="Filter leave type">
-                  <option value="all">All types</option>
-                  {leaveTypes.map((type) => <option key={type} value={type}>{capitalize(type)}</option>)}
-                </select>
-              </label>
-              <label className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-3 py-2 shadow-sm dark:border-slate-800 dark:bg-slate-950">
-                <Users size={16} className="text-slate-400" />
-                <select value={departmentFilter} onChange={(event) => setDepartmentFilter(event.target.value)} disabled={!isAdmin} className="w-full bg-transparent text-sm font-medium text-slate-700 disabled:opacity-50 dark:text-slate-100" aria-label="Filter department">
-                  <option value="all">All departments</option>
-                  {departments.map((department) => <option key={department} value={department}>{department}</option>)}
-                </select>
-              </label>
-              <label className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-3 py-2 shadow-sm dark:border-slate-800 dark:bg-slate-950">
-                <CalendarDays size={16} className="text-slate-400" />
-                <input value={dateFilter} onChange={(event) => setDateFilter(event.target.value)} type="date" className="w-full bg-transparent text-sm font-medium text-slate-700 outline-none dark:text-slate-100" aria-label="Filter leave date" />
-              </label>
-            </div>
-            <LeaveTable rows={filteredLeaves} user={user} isAdmin={isAdmin} onStatusChange={handleStatusChange} onView={(leave) => { setSelectedLeave(leave); setAdminComment(leave.adminComment || ""); }} />
-          </Card>
-
-          <div className="grid gap-6">
-            <Card className="border-white/70 bg-white/80 p-5 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/80 sm:p-6">
-              <SectionHeader eyebrow="Workflow" title="Approval Timeline" actions={<Badge tone={pendingApprovals.length ? "amber" : "emerald"}>{pendingApprovals.length ? "Action needed" : "Clear"}</Badge>} />
-              <div className="mt-5 space-y-4">
-                {(pendingApprovals.length ? pendingApprovals : leaves.slice(0, 4)).map((leave) => <TimelineItem key={leave._id} leave={leave} />)}
-                {!leaves.length && <EmptyState icon={Inbox} title="No timeline yet" description="Requests will appear here as soon as they are submitted." />}
-              </div>
-            </Card>
-
-            {isAdmin && (
-              <Card className="border-white/70 bg-white/80 p-5 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/80 sm:p-6">
-                <SectionHeader eyebrow="Realtime" title="Live Leave Activity" description="New requests, approvals, rejections, medical alerts, and leave sync events." actions={<LiveSyncBadge connected={socketConnected} />} />
-                <div className="mt-5 space-y-3">
-                  {activityFeed.map((event) => <ActivityItem key={event.id} event={event} />)}
-                  {!activityFeed.length && <EmptyState icon={MessageSquare} title="No live leave updates yet" description="Real-time approval activity will appear here." />}
-                </div>
-              </Card>
-            )}
-
-            {isAdmin && (
-              <Card className="border-white/70 bg-white/80 p-5 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/80 sm:p-6">
-                <SectionHeader eyebrow="Leave Watch" title="Employees Currently On Leave" actions={<Badge tone="blue">{employeesOnLeave.length} away</Badge>} />
-                <div className="mt-5 space-y-3">
-                  {employeesOnLeave.slice(0, 5).map((leave) => <OnLeaveItem key={leave._id} leave={leave} />)}
-                  {!employeesOnLeave.length && <EmptyState icon={CheckCircle2} title="No employees on leave today" description="Approved leave overlap will show here automatically." />}
-                </div>
-              </Card>
-            )}
-
-            <Card className="border-white/70 bg-white/80 p-5 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/80 sm:p-6">
-              <SectionHeader eyebrow="Coverage" title="Team Availability" description="A lightweight visualization of who is available, pending, or away." />
-              <div className="mt-5 space-y-4">
-                <AvailabilityBar label="Available" value={availability.available} tone="emerald" />
-                <AvailabilityBar label="Pending review" value={availability.pending} tone="amber" />
-                <AvailabilityBar label="Away approved" value={availability.away} tone="blue" />
-              </div>
-            </Card>
-
-            <Card className="border-white/70 bg-white/80 p-5 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/80 sm:p-6">
-              <SectionHeader eyebrow="Holidays" title="Holiday Highlights" />
-              <div className="mt-5 space-y-3">
-                {upcomingHolidays.map((holiday) => <HolidayItem key={holiday._id} holiday={holiday} />)}
-                {!upcomingHolidays.length && <EmptyState icon={CalendarCheck} title="No upcoming holidays" />}
-              </div>
-            </Card>
-          </div>
-        </Motion.section>
-
-        <Motion.section variants={itemMotion} className="grid gap-6 xl:grid-cols-3">
-          <AnalyticsCard title="Leave Trend" description="Request volume and approval momentum.">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={trendChart}>
-                <defs>
-                  <linearGradient id="leaveFill" x1="0" x2="0" y1="0" y2="1">
-                    <stop offset="5%" stopColor="#2563EB" stopOpacity={0.26} />
-                    <stop offset="95%" stopColor="#2563EB" stopOpacity={0.02} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid stroke={chartGrid} vertical={false} />
-                <XAxis dataKey="label" tick={{ fill: chartAxis, fontSize: 12 }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fill: chartAxis, fontSize: 12 }} axisLine={false} tickLine={false} />
-                <Tooltip content={<ChartTooltip />} />
-                <Area type="monotone" dataKey="requests" stroke="#2563EB" strokeWidth={3} fill="url(#leaveFill)" />
-              </AreaChart>
-            </ResponsiveContainer>
-          </AnalyticsCard>
-
-          <AnalyticsCard title="Leave Days By Type" description="A clean view of requested days by leave type.">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={buildTypeDays(leaves)}>
-                <CartesianGrid stroke={chartGrid} vertical={false} />
-                <XAxis dataKey="label" tick={{ fill: chartAxis, fontSize: 12 }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fill: chartAxis, fontSize: 12 }} axisLine={false} tickLine={false} />
-                <Tooltip content={<ChartTooltip />} />
-                <Bar dataKey="days" fill="#10B981" radius={[8, 8, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </AnalyticsCard>
-
-          <AnalyticsCard title="Status Mix" description="Pending, approved, and rejected request distribution.">
-            <div className="grid h-full grid-cols-[0.85fr_1.15fr] items-center gap-2">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie data={statusMix} innerRadius={42} outerRadius={70} dataKey="value" paddingAngle={4}>
-                    {statusMix.map((entry) => <Cell key={entry.name} fill={entry.color} />)}
-                  </Pie>
-                  <Tooltip content={<ChartTooltip />} />
-                </PieChart>
-              </ResponsiveContainer>
-              <div className="space-y-2">
-                {statusMix.map((item) => (
-                  <div key={item.name} className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2 dark:bg-slate-950">
-                    <span className="flex items-center gap-2 text-sm font-medium text-slate-600 dark:text-slate-300">
-                      <span className="h-2.5 w-2.5 rounded-full" style={{ background: item.color }} />{item.name}
-                    </span>
-                    <span className="font-semibold text-slate-950 dark:text-white">{item.value}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </AnalyticsCard>
+          )}
         </Motion.section>
 
         <LeaveDetailsDrawer
@@ -532,6 +351,142 @@ export default function Leaves() {
         />
       </Motion.div>
     </Layout>
+  );
+}
+
+function EmployeeLeaveWorkspace({
+  user,
+  leaves,
+  holidays,
+  calendarDays,
+  balanceChart,
+  totalBalance,
+  form,
+  setForm,
+  step,
+  setStep,
+  requestedDays,
+  submitting,
+  loading,
+  message,
+  selectedLeave,
+  setSelectedLeave,
+  onSubmit
+}) {
+  const [tab, setTab] = useState("overview");
+  const pending = leaves.filter((leave) => leave.status === "pending").length;
+  const approved = leaves.filter((leave) => leave.status === "approved").length;
+  const rejected = leaves.filter((leave) => leave.status === "rejected").length;
+
+  return (
+    <Layout>
+      <Motion.div variants={pageMotion} initial="hidden" animate="visible" className="mx-auto w-full max-w-[1600px] space-y-5">
+        <Motion.section variants={itemMotion} className="overflow-hidden rounded-2xl bg-gradient-to-r from-slate-950 via-blue-700 to-emerald-600 p-6 text-white shadow-soft sm:p-8">
+          <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+            <div>
+              <Badge tone="blue" className="bg-white/15 text-white ring-white/20">Employee Leave Workspace</Badge>
+              <h1 className="mt-4 text-3xl font-bold tracking-tight sm:text-4xl">Plan time off without losing context.</h1>
+              <p className="mt-3 max-w-2xl text-sm leading-6 text-blue-100">Apply for leave, track approval status, review your balance, and check holidays from one personal workspace.</p>
+            </div>
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <HeroLeaveStat label="Available" value={`${totalBalance}d`} />
+              <HeroLeaveStat label="Pending" value={pending} />
+              <HeroLeaveStat label="Approved" value={approved} />
+            </div>
+          </div>
+        </Motion.section>
+
+        {message && (
+          <Motion.div variants={itemMotion} className="rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-medium text-blue-700 dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-300">
+            {message}
+          </Motion.div>
+        )}
+
+        {loading ? (
+          <div className="grid gap-4 md:grid-cols-4">
+            {Array.from({ length: 4 }).map((_, index) => <Skeleton key={index} className="h-32" />)}
+          </div>
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <EmployeeLeaveMetric icon={CalendarCheck} label="Total Balance" value={`${totalBalance} days`} tone="blue" />
+            <EmployeeLeaveMetric icon={Clock3} label="Pending Requests" value={pending} tone="amber" />
+            <EmployeeLeaveMetric icon={CheckCircle2} label="Approved Requests" value={approved} tone="emerald" />
+            <EmployeeLeaveMetric icon={X} label="Rejected Requests" value={rejected} tone="rose" />
+          </div>
+        )}
+
+        <EmployeeLeaveTabs tab={tab} setTab={setTab} pending={pending} />
+
+        {tab === "overview" && (
+          <div className="grid gap-6 xl:grid-cols-[0.9fr_1.1fr]">
+            <Card className="p-5 sm:p-6">
+              <ApplyLeaveCard form={form} setForm={setForm} step={step} setStep={setStep} requestedDays={requestedDays} submitting={submitting} onSubmit={onSubmit} />
+            </Card>
+            <div className="space-y-6">
+              <Card className="p-5 sm:p-6">
+                <SectionHeader eyebrow="Balance" title="My Leave Balance" description="Available leave days by category." actions={<Badge tone="blue">{totalBalance} days total</Badge>} />
+                <div className="mt-5 grid gap-3 md:grid-cols-3">
+                  {balanceChart.map((item) => <BalanceTracker key={item.name} item={item} />)}
+                </div>
+              </Card>
+              <UpcomingHolidayList holidays={holidays} />
+            </div>
+          </div>
+        )}
+
+        {tab === "requests" && (
+          <Card className="p-5 sm:p-6">
+            <SectionHeader eyebrow="History" title="My Leave Requests" description="Track approval status for your submitted requests." actions={<Badge tone="blue">{leaves.length} requests</Badge>} />
+            <LeaveTable rows={leaves} user={user} isAdmin={false} onView={setSelectedLeave} />
+          </Card>
+        )}
+
+        {tab === "holidays" && (
+          <Card className="p-5 sm:p-6">
+            <SectionHeader eyebrow="Calendar" title="Holiday & Leave Calendar" description="Your requests and holidays for the current month." />
+            <LeaveCalendar days={calendarDays} />
+          </Card>
+        )}
+
+        <LeaveDetailsDrawer leave={selectedLeave} onClose={() => setSelectedLeave(null)} isAdmin={false} />
+      </Motion.div>
+    </Layout>
+  );
+}
+
+function HeroLeaveStat({ label, value }) {
+  return <div className="min-w-20 rounded-2xl bg-white/10 p-3"><p className="text-2xl font-bold">{value}</p><p className="mt-1 text-xs font-semibold uppercase tracking-wide text-blue-100">{label}</p></div>;
+}
+
+function EmployeeLeaveMetric({ icon, label, value, tone }) {
+  const Icon = icon;
+  const colors = {
+    blue: "bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300",
+    amber: "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300",
+    emerald: "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300",
+    rose: "bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300"
+  };
+  return <Card className="p-4"><span className={`flex h-10 w-10 items-center justify-center rounded-xl ${colors[tone]}`}><Icon size={18} /></span><p className="mt-4 text-2xl font-bold text-slate-950 dark:text-white">{value}</p><p className="mt-1 text-sm font-semibold text-slate-500 dark:text-slate-400">{label}</p></Card>;
+}
+
+function EmployeeLeaveTabs({ tab, setTab, pending }) {
+  const items = [
+    ["overview", "Apply Leave"],
+    ["requests", `My Requests${pending ? ` (${pending})` : ""}`],
+    ["holidays", "Holiday Calendar"]
+  ];
+  return <div className="flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm dark:border-slate-800 dark:bg-slate-900">{items.map(([key, label]) => <button key={key} type="button" onClick={() => setTab(key)} className={`rounded-xl px-4 py-2.5 text-sm font-semibold transition ${tab === key ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"}`}>{label}</button>)}</div>;
+}
+
+function UpcomingHolidayList({ holidays }) {
+  return (
+    <Card className="p-5 sm:p-6">
+      <SectionHeader eyebrow="Upcoming" title="Holidays" description="Upcoming company and national holidays." />
+      <div className="mt-4 grid gap-3 md:grid-cols-2">
+        {holidays.map((holiday) => <div key={holiday._id} className="rounded-xl border border-slate-200 p-3 dark:border-slate-800"><p className="font-semibold text-slate-950 dark:text-white">{holiday.name}</p><p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{formatDate(holiday.date)}</p></div>)}
+        {!holidays.length && <EmptyState icon={CalendarDays} title="No upcoming holidays" />}
+      </div>
+    </Card>
   );
 }
 
@@ -548,8 +503,8 @@ function ApplyLeaveCard({ form, setForm, step, setStep, requestedDays, submittin
               <option value="paid">Paid Leave</option>
               <option value="sick">Sick Leave</option>
               <option value="casual">Casual Leave</option>
-              <option value="medical">Medical Leave</option>
-              <option value="emergency">Emergency Leave</option>
+              <option value="medical">Medical Leave (uses sick balance)</option>
+              <option value="emergency">Emergency Leave (uses casual balance)</option>
             </Select>
             <InfoPanel icon={Plane} title="Choose the right leave type" detail="Balances are checked by the backend when the request is submitted." />
           </Motion.div>
@@ -586,29 +541,137 @@ function ApplyLeaveCard({ form, setForm, step, setStep, requestedDays, submittin
   );
 }
 
-function ApprovalSummary({ pendingApprovals, processed }) {
+function PageHeader({ title }) {
   return (
-    <>
-      <SectionHeader eyebrow="Approvals" title="Approval Command Panel" description="Review pending employee requests and keep decisions moving." />
-      <div className="mt-6 grid gap-4 sm:grid-cols-2">
-        <SummaryTile icon={Clock3} label="Pending requests" value={pendingApprovals.length} tone="amber" />
-        <SummaryTile icon={CheckCircle2} label="Processed requests" value={processed} tone="emerald" />
-      </div>
-      <div className="mt-5 space-y-3">
-        {pendingApprovals.slice(0, 4).map((leave) => (
-          <div key={leave._id} className="rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="font-semibold text-slate-950 dark:text-white">{leave.employee?.name || "Employee"}</p>
-                <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{capitalize(leave.leaveType)} leave - {leave.days} day(s)</p>
-              </div>
-              <Badge tone="amber">Pending</Badge>
-            </div>
-          </div>
+    <div className="flex items-center justify-between gap-4">
+      <h1 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-3xl">{title}</h1>
+    </div>
+  );
+}
+
+function StatRow({ total, pending, approved, rejected, onLeave }) {
+  const stats = [
+    { icon: Inbox, label: "Total Requests", value: total, tone: "blue" },
+    { icon: Clock3, label: "Pending", value: pending, tone: "amber" },
+    { icon: CheckCircle2, label: "Approved", value: approved, tone: "emerald" },
+    { icon: X, label: "Rejected", value: rejected, tone: "rose" },
+    { icon: Users, label: "Employees on Leave", value: onLeave, tone: "blue" }
+  ];
+
+  return (
+    <div className="grid grid-cols-[repeat(5,1fr)] gap-[14px]">
+      {stats.map((stat) => <StatCard key={stat.label} {...stat} />)}
+    </div>
+  );
+}
+
+function StatCard({ icon, label, value, tone }) {
+  const Icon = icon;
+  const tones = {
+    blue: "bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300",
+    amber: "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300",
+    emerald: "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300",
+    rose: "bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300"
+  };
+
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+      <span className={`flex h-10 w-10 items-center justify-center rounded-xl ${tones[tone] || tones.blue}`}><Icon size={18} /></span>
+      <p className="mt-4 text-xs font-semibold uppercase tracking-[0.12em] text-slate-400">{label}</p>
+      <p className="mt-1 text-[28px] font-bold leading-none text-slate-950 dark:text-white">{value}</p>
+    </div>
+  );
+}
+
+function TabBar({ activeTab, setActiveTab, pendingCount }) {
+  const tabs = [
+    { key: "overview", label: "Overview" },
+    { key: "requests", label: "Leave Requests", count: pendingCount },
+    { key: "holidays", label: "Holiday Calendar" }
+  ];
+
+  return (
+    <div className="flex gap-6 border-b border-slate-200 dark:border-slate-800">
+      {tabs.map((tab) => (
+        <button
+          key={tab.key}
+          type="button"
+          onClick={() => setActiveTab(tab.key)}
+          className={`inline-flex items-center gap-2 border-b-2 px-1 pb-3 text-sm font-semibold transition ${activeTab === tab.key ? "border-blue-600 text-blue-700 dark:text-blue-300" : "border-transparent text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"}`}
+        >
+          {tab.label}
+          {tab.count ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">{tab.count}</span> : null}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function LeaveRequestFilters({ statusFilter, setStatusFilter, typeFilter, setTypeFilter, departmentFilter, setDepartmentFilter, departments, leaveTypes, isAdmin }) {
+  const statuses = ["all", "pending", "approved", "rejected"];
+
+  return (
+    <div className="grid gap-3 lg:grid-cols-[minmax(260px,1fr)_220px_220px]">
+      <div className="flex flex-wrap gap-2">
+        {statuses.map((status) => (
+          <button
+            key={status}
+            type="button"
+            onClick={() => setStatusFilter(status)}
+            className={`rounded-full px-3 py-2 text-xs font-semibold capitalize transition ${statusFilter === status ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"}`}
+          >
+            {status}
+          </button>
         ))}
-        {!pendingApprovals.length && <EmptyState icon={CheckCircle2} title="Approval queue is clear" description="New employee requests will appear here." />}
       </div>
-    </>
+      <label className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-3 py-2 shadow-sm dark:border-slate-800 dark:bg-slate-950">
+        <Users size={16} className="text-slate-400" />
+        <select value={departmentFilter} onChange={(event) => setDepartmentFilter(event.target.value)} disabled={!isAdmin} className="w-full bg-transparent text-sm font-medium text-slate-700 disabled:opacity-50 dark:text-slate-100" aria-label="Filter department">
+          <option value="all">All departments</option>
+          {departments.map((department) => <option key={department} value={department}>{department}</option>)}
+        </select>
+      </label>
+      <label className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-3 py-2 shadow-sm dark:border-slate-800 dark:bg-slate-950">
+        <Plane size={16} className="text-slate-400" />
+        <select value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)} className="w-full bg-transparent text-sm font-medium text-slate-700 dark:text-slate-100" aria-label="Filter leave type">
+          <option value="all">All types</option>
+          {leaveTypes.map((type) => <option key={type} value={type}>{capitalize(type)}</option>)}
+        </select>
+      </label>
+    </div>
+  );
+}
+
+function CurrentLeaveList({ leaves }) {
+  return (
+    <Card className="border-white/70 bg-white/80 p-5 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/80 sm:p-6">
+      <SectionHeader title="Employees Currently on Leave" />
+      <div className="mt-5 overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800">
+        <table className="w-full table-fixed text-left text-sm">
+          <thead className="bg-slate-50 text-slate-500 dark:bg-slate-950 dark:text-slate-400">
+            <tr>
+              <th className="w-[34%] px-4 py-3 font-semibold">Employee</th>
+              <th className="w-[18%] px-4 py-3 font-semibold">Department</th>
+              <th className="w-[16%] px-4 py-3 font-semibold">Leave Type</th>
+              <th className="w-[20%] px-4 py-3 font-semibold">Dates</th>
+              <th className="w-[12%] px-4 py-3 text-right font-semibold">Days Left</th>
+            </tr>
+          </thead>
+          <tbody>
+            {leaves.map((leave) => (
+              <tr key={leave._id} className="border-t border-slate-100 dark:border-slate-800">
+                <td className="px-4 py-4"><LeaveEmployee employee={leave.employee} /></td>
+                <td className="px-4 py-4"><DepartmentChip department={leave.employee?.department} /></td>
+                <td className="px-4 py-4"><LeaveTypeBadge type={leave.leaveType} /></td>
+                <td className="truncate px-4 py-4 font-semibold text-slate-600 dark:text-slate-300">{shortDate(leave.startDate)} - {shortDate(leave.endDate)}</td>
+                <td className="px-4 py-4 text-right font-semibold text-slate-700 dark:text-slate-200">{daysLeft(leave.endDate)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!leaves.length && <div className="p-5"><EmptyState icon={CheckCircle2} title="No employees on leave today" /></div>}
+      </div>
+    </Card>
   );
 }
 
@@ -790,229 +853,83 @@ function StatusBadge({ leave }) {
   );
 }
 
-function LeaveTable({ rows, user, isAdmin, onStatusChange, onView }) {
-  const headers = isAdmin
-    ? ["Photo", "Employee Name", "Employee ID", "Department", "Leave Type", "Leave Dates", "Total Days", "Reason", "Medical Document", "Approval Status", "Applied Date", "Actions"]
-    : ["Employee", "Type", "Date Range", "Days", "Reason", "Status", "Actions"];
+function LeaveEmployee({ employee = {} }) {
+  const src = getProfileImageUrl(employee);
+  return (
+    <div className="flex min-w-0 items-center gap-3">
+      {src ? (
+        <img src={src} alt={employee.name || "Employee"} className="h-10 w-10 shrink-0 rounded-full object-cover" />
+      ) : (
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-50 text-sm font-bold text-blue-700 dark:bg-blue-500/10 dark:text-blue-300">
+          {initials(employee.name)}
+        </span>
+      )}
+      <div className="min-w-0">
+        <p className="truncate font-semibold text-slate-950 dark:text-white">{employee.name || "Employee"}</p>
+        <p className="truncate font-mono text-xs text-slate-500 dark:text-slate-400">{employee.employeeId || "EMS"}</p>
+      </div>
+    </div>
+  );
+}
 
+function DepartmentChip({ department = "Team" }) {
+  return <span className="inline-flex max-w-full truncate rounded-full bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 dark:bg-blue-500/10 dark:text-blue-300">{department || "Team"}</span>;
+}
+
+function LeaveTypeBadge({ type }) {
+  const normalized = String(type || "").toLowerCase();
+  const tone = normalized === "sick" || normalized === "medical"
+    ? "rose"
+    : normalized === "casual"
+      ? "blue"
+      : normalized === "paid"
+        ? "emerald"
+        : "amber";
+  return <Badge tone={tone}>{capitalize(type || "Leave")}</Badge>;
+}
+
+function LeaveTable({ rows, user, isAdmin, onStatusChange, onView }) {
   return (
     <div className="mt-5 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-      <div className="overflow-auto">
-        <table className="w-full min-w-[1280px] text-left text-sm">
-          <thead className="bg-slate-50 text-slate-500 dark:bg-slate-950 dark:text-slate-400">
-            <tr className="border-b border-slate-200 dark:border-slate-800">
-              {headers.map((label) => (
-                <th key={label} className="px-4 py-3 font-semibold">{label}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((leave) => (
-              <tr key={leave._id} className="border-b border-slate-100 transition last:border-0 hover:bg-slate-50 dark:border-slate-800/80 dark:hover:bg-slate-800/50">
-                {isAdmin ? (
-                  <>
-                    <td className="px-4 py-4"><AvatarInitial name={leave.employee?.name} status={leave.status} /></td>
-                    <td className="px-4 py-4 font-semibold text-slate-900 dark:text-white">{leave.employee?.name || "Employee"}</td>
-                    <td className="px-4 py-4 text-slate-600 dark:text-slate-300">{leave.employee?.employeeId || "EMS"}</td>
-                    <td className="px-4 py-4 text-slate-600 dark:text-slate-300">{leave.employee?.department || "Team"}</td>
-                  </>
-                ) : (
-                  <td className="px-4 py-4">
-                    <p className="font-semibold text-slate-900 dark:text-white">{leave.employee?.name || user?.name || "Employee"}</p>
-                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{leave.employee?.department || "Team"}</p>
-                  </td>
-                )}
-                <td className="px-4 py-4 capitalize text-slate-700 dark:text-slate-300">{leave.leaveType}</td>
-                <td className="px-4 py-4 text-slate-700 dark:text-slate-300">{formatDate(leave.startDate)} - {formatDate(leave.endDate)}</td>
-                <td className="px-4 py-4 font-semibold text-slate-900 dark:text-white">{leave.days}</td>
-                <td className="max-w-xs px-4 py-4 text-slate-600 dark:text-slate-300">{leave.reason || "No reason provided"}</td>
-                {isAdmin && <td className="px-4 py-4"><Badge tone={getMedicalDocuments(leave).length ? "emerald" : leave.leaveType === "medical" ? "amber" : "slate"}>{getMedicalDocuments(leave).length ? "Uploaded" : leave.leaveType === "medical" ? "Required" : "Not needed"}</Badge></td>}
-                <td className="px-4 py-4">
-                  <Motion.span initial={{ scale: 0.96 }} animate={{ scale: 1 }}>
-                    <StatusBadge leave={leave} />
-                  </Motion.span>
-                  {leave.autoApproved && <Badge tone="emerald" className="mt-2">Auto approved</Badge>}
-                </td>
-                {isAdmin && <td className="px-4 py-4 text-slate-600 dark:text-slate-300">{formatDate(leave.createdAt)}</td>}
-                <td className="px-4 py-4">
-                  <div className="flex flex-wrap gap-2">
-                    <Button onClick={() => onView?.(leave)} variant="outline" size="sm" icon={Eye}>View</Button>
-                    {getMedicalDocuments(leave).length > 0 && <Button onClick={() => window.open(getMedicalDocuments(leave)[0].url, "_blank")} variant="outline" size="sm" icon={Download}>Docs</Button>}
-                    {isAdmin && leave.status === "pending" && (
-                      <>
-                      <Button onClick={() => onStatusChange(leave._id, "approved")} variant="success" size="sm" icon={Check}>Approve</Button>
-                      <Button onClick={() => onStatusChange(leave._id, "rejected")} variant="danger" size="sm" icon={X}>Reject</Button>
-                      </>
-                    )}
+      <table className="w-full table-fixed text-left text-sm">
+        <thead className="bg-slate-50 text-slate-500 dark:bg-slate-950 dark:text-slate-400">
+          <tr className="border-b border-slate-200 dark:border-slate-800">
+            <th className="w-[30%] px-4 py-3 font-semibold">Employee</th>
+            <th className="w-[15%] px-4 py-3 font-semibold">Department</th>
+            <th className="w-[12%] px-4 py-3 font-semibold">Leave Type</th>
+            <th className="w-[20%] px-4 py-3 font-semibold">Dates</th>
+            <th className="w-[10%] px-4 py-3 font-semibold">Status</th>
+            <th className="w-[13%] px-4 py-3 text-right font-semibold">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((leave) => (
+            <tr key={leave._id} className="border-b border-slate-100 transition last:border-0 hover:bg-slate-50 dark:border-slate-800/80 dark:hover:bg-slate-800/50">
+              <td className="px-4 py-4"><LeaveEmployee employee={leave.employee || user} /></td>
+              <td className="px-4 py-4"><DepartmentChip department={leave.employee?.department || "Team"} /></td>
+              <td className="px-4 py-4"><LeaveTypeBadge type={leave.leaveType} /></td>
+              <td className="truncate px-4 py-4 font-semibold text-slate-700 dark:text-slate-300">
+                {shortDate(leave.startDate)} - {shortDate(leave.endDate)} · {leave.days} days
+              </td>
+              <td className="px-4 py-4"><Badge tone={statusTone(leave.status)}>{capitalize(leave.status)}</Badge></td>
+              <td className="px-4 py-4">
+                {isAdmin && leave.status === "pending" ? (
+                  <div className="flex justify-end gap-2">
+                    <Button onClick={() => onStatusChange(leave._id, "approved")} variant="success" size="sm">Approve</Button>
+                    <Button onClick={() => onStatusChange(leave._id, "rejected")} variant="danger" size="sm">Reject</Button>
                   </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {!rows.length && <div className="p-4"><EmptyState icon={Inbox} title="No leave records found" description="Try a different search or status filter." /></div>}
-    </div>
-  );
-}
-
-function TimelineItem({ leave }) {
-  const approved = leave.status === "approved";
-  const rejected = leave.status === "rejected";
-  return (
-    <div className="flex gap-3">
-      <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${approved ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300" : rejected ? "bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300" : "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300"}`}>
-        {approved ? <CheckCircle2 size={17} /> : rejected ? <X size={17} /> : <Clock3 size={17} />}
-      </span>
-      <div className="min-w-0 flex-1 border-b border-slate-100 pb-4 last:border-0 dark:border-slate-800">
-        <div className="flex items-start justify-between gap-3">
-          <p className="font-semibold text-slate-950 dark:text-white">{leave.employee?.name || "Employee"} - {capitalize(leave.leaveType)}</p>
-          <Badge tone={statusTone(leave.status)}>{capitalize(leave.status)}</Badge>
-        </div>
-        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{formatDate(leave.startDate)} to {formatDate(leave.endDate)} - {leave.days} day(s)</p>
-      </div>
-    </div>
-  );
-}
-
-function AvailabilityBar({ label, value, tone }) {
-  const colors = {
-    emerald: "bg-emerald-500",
-    amber: "bg-amber-500",
-    blue: "bg-blue-500"
-  };
-  return (
-    <div>
-      <div className="flex items-center justify-between text-sm font-semibold text-slate-600 dark:text-slate-300">
-        <span>{label}</span>
-        <span>{value}%</span>
-      </div>
-      <div className="mt-2 h-3 rounded-full bg-slate-100 dark:bg-slate-800">
-        <Motion.div initial={{ width: 0 }} animate={{ width: `${value}%` }} className={`h-full rounded-full ${colors[tone] || colors.blue}`} />
-      </div>
-    </div>
-  );
-}
-
-function HolidayItem({ holiday }) {
-  return (
-    <div className="flex items-center justify-between gap-3 rounded-2xl bg-slate-50 p-4 dark:bg-slate-950">
-      <div className="min-w-0">
-        <p className="truncate font-semibold text-slate-950 dark:text-white">{holiday.name}</p>
-        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{formatDate(holiday.date)}</p>
-      </div>
-      <Badge tone="blue">Holiday</Badge>
-    </div>
-  );
-}
-
-function LiveSyncBadge({ connected }) {
-  return (
-    <span className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold ring-1 ring-inset ${connected ? "bg-emerald-50 text-emerald-700 ring-emerald-100 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-500/20" : "bg-amber-50 text-amber-700 ring-amber-100 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-500/20"}`}>
-      <span className={`h-2 w-2 rounded-full ${connected ? "animate-pulse bg-emerald-500 shadow-[0_0_18px_rgba(16,185,129,0.9)]" : "bg-amber-500"}`} />
-      {connected ? "Live" : "Syncing"}
-    </span>
-  );
-}
-
-function ActivityItem({ event }) {
-  const colors = {
-    approved: "bg-emerald-500",
-    rejected: "bg-rose-500",
-    pending: "bg-amber-500",
-    default: "bg-blue-500"
-  };
-  return (
-    <Motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} className="flex items-center gap-3 rounded-2xl bg-slate-50 p-3 dark:bg-slate-950">
-      <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${colors[event.status] || colors.default}`} />
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-semibold text-slate-800 dark:text-slate-100">{event.message}</p>
-        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{formatDate(event.timestamp)}</p>
-      </div>
-    </Motion.div>
-  );
-}
-
-function OnLeaveItem({ leave }) {
-  return (
-    <div className="flex items-center justify-between gap-3 rounded-2xl bg-slate-50 p-4 dark:bg-slate-950">
-      <div className="flex min-w-0 items-center gap-3">
-        <AvatarInitial name={leave.employee?.name} status="approved" />
-        <div className="min-w-0">
-          <p className="truncate font-semibold text-slate-950 dark:text-white">{leave.employee?.name || "Employee"}</p>
-          <p className="truncate text-sm text-slate-500 dark:text-slate-400">{leave.employee?.department || "Team"} / {formatDate(leave.endDate)}</p>
-        </div>
-      </div>
-      <Badge tone="blue">{capitalize(leave.leaveType)}</Badge>
-    </div>
-  );
-}
-
-function KpiCard({ icon, title, value, detail, tone, data = [] }) {
-  const Icon = icon;
-  const colors = {
-    blue: "from-blue-600/12 to-sky-500/5 text-blue-700 dark:text-blue-300",
-    emerald: "from-emerald-600/12 to-teal-500/5 text-emerald-700 dark:text-emerald-300",
-    amber: "from-amber-500/14 to-orange-500/5 text-amber-700 dark:text-amber-300",
-    rose: "from-rose-500/14 to-red-500/5 text-rose-700 dark:text-rose-300"
-  };
-  return (
-    <Motion.article whileHover={{ y: -3 }} className={`overflow-hidden rounded-2xl border border-white/70 bg-gradient-to-br ${colors[tone] || colors.blue} bg-white/80 p-5 shadow-soft backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/80`}>
-      <div className="flex items-start justify-between gap-3">
-        <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white/80 shadow-sm dark:bg-slate-950/80"><Icon size={19} /></span>
-        <Badge tone={tone}><TrendingUp size={12} /> Live</Badge>
-      </div>
-      <p className="mt-5 text-sm font-medium text-slate-500 dark:text-slate-400">{title}</p>
-      <p className="mt-2 text-3xl font-bold tracking-tight text-slate-950 dark:text-white">{value}</p>
-      <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{detail}</p>
-      <div className="mt-4 h-11 overflow-hidden rounded-xl bg-white/70 dark:bg-slate-950/70">
-        <MiniSparkline data={data} />
-      </div>
-    </Motion.article>
-  );
-}
-
-function MiniSparkline({ data = [] }) {
-  const source = data.length ? data : [2, 4, 3, 6, 5, 7, 6];
-  const values = source.map((item) => Number(item || 0));
-  const max = Math.max(...values, 1);
-  const points = values.map((value, index) => {
-    const x = (index / Math.max(values.length - 1, 1)) * 100;
-    const y = 40 - (value / max) * 32;
-    return `${x},${y}`;
-  }).join(" ");
-  return (
-    <svg viewBox="0 0 100 44" className="h-full w-full" preserveAspectRatio="none" aria-hidden="true">
-      <polyline points={`0,44 ${points} 100,44`} fill="rgba(37,99,235,0.14)" stroke="none" />
-      <polyline points={points} fill="none" stroke="#2563eb" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
-    </svg>
-  );
-}
-
-function HeroMetric({ icon, label, value, tone }) {
-  const Icon = icon;
-  const colors = {
-    blue: "bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300",
-    emerald: "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300",
-    amber: "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300"
-  };
-  return (
-    <div className="rounded-2xl border border-slate-200 bg-white/80 p-4 shadow-sm backdrop-blur dark:border-slate-800 dark:bg-slate-950/60">
-      <span className={`flex h-10 w-10 items-center justify-center rounded-xl ${colors[tone] || colors.blue}`}><Icon size={18} /></span>
-      <p className="mt-4 text-sm font-medium text-slate-500 dark:text-slate-400">{label}</p>
-      <p className="mt-1 text-2xl font-bold text-slate-950 dark:text-white">{value}</p>
-    </div>
-  );
-}
-
-function SummaryTile({ icon, label, value, tone }) {
-  const Icon = icon;
-  return (
-    <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950">
-      <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-blue-600 shadow-sm dark:bg-slate-900 dark:text-blue-300"><Icon size={17} /></span>
-      <p className="mt-4 text-sm font-medium text-slate-500 dark:text-slate-400">{label}</p>
-      <p className="mt-1 text-2xl font-bold text-slate-950 dark:text-white">{value}</p>
-      <Badge tone={tone} className="mt-3">Realtime</Badge>
+                ) : (
+                  <div className="flex flex-col items-end gap-2">
+                    <Button onClick={() => onView?.(leave)} variant="outline" size="sm" icon={Eye}>View</Button>
+                    <p className="text-right text-xs font-semibold text-slate-500 dark:text-slate-400">{actionedBy(leave)}</p>
+                  </div>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {!rows.length && <div className="p-4"><EmptyState icon={Inbox} title="No leave records found" /></div>}
     </div>
   );
 }
@@ -1043,30 +960,12 @@ function ReviewBox({ form, requestedDays }) {
   );
 }
 
-function AnalyticsCard({ title, description, children }) {
-  return (
-    <Card className="border-white/70 bg-white/80 p-5 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/80 sm:p-6">
-      <SectionHeader title={title} description={description} />
-      <div className="mt-5 h-72">{children}</div>
-    </Card>
-  );
-}
-
 function SectionLabel({ icon, title }) {
   const Icon = icon;
   return (
     <div className="flex items-center gap-2">
       <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-white text-slate-600 shadow-sm dark:bg-slate-900 dark:text-slate-300"><Icon size={16} /></span>
       <p className="text-sm font-semibold text-slate-950 dark:text-white">{title}</p>
-    </div>
-  );
-}
-
-function BriefRow({ label, value, tone }) {
-  return (
-    <div className="flex items-center justify-between gap-4 rounded-2xl bg-white px-4 py-3 dark:bg-slate-900">
-      <span className="text-sm text-slate-500 dark:text-slate-400">{label}</span>
-      <Badge tone={tone}>{value}</Badge>
     </div>
   );
 }
@@ -1090,8 +989,8 @@ function ChartTooltip({ active, payload, label }) {
 }
 
 function buildBalanceChart(balance = {}) {
-  const max = { paid: 18, sick: 10, casual: 7, medical: 10, emergency: 5 };
-  const colors = { paid: "#2563EB", sick: "#10B981", casual: "#F59E0B", medical: "#EF4444", emergency: "#8B5CF6" };
+  const max = { paid: 18, sick: 10, casual: 7 };
+  const colors = { paid: "#2563EB", sick: "#10B981", casual: "#F59E0B" };
   return ["paid", "sick", "casual"].map((name) => {
     const value = Number(balance?.[name] || 0);
     return {
@@ -1133,45 +1032,6 @@ function buildLeaveCalendar(leaves = [], holidays = []) {
   return days;
 }
 
-function buildLeaveTrend(leaves = []) {
-  const buckets = new Map();
-  leaves.forEach((leave) => {
-    const date = new Date(leave.createdAt || leave.startDate);
-    const label = date.toLocaleDateString(undefined, { month: "short" });
-    buckets.set(label, (buckets.get(label) || 0) + 1);
-  });
-  const data = Array.from(buckets.entries()).map(([label, requests]) => ({ label, requests })).slice(-6);
-  return data.length ? data : ["Jan", "Feb", "Mar", "Apr", "May", "Jun"].map((label, index) => ({ label, requests: Math.max(0, index - 1) }));
-}
-
-function buildTypeDays(leaves = []) {
-  return ["paid", "sick", "casual", "medical", "emergency"].map((type) => ({
-    label: capitalize(type),
-    days: leaves.filter((leave) => leave.leaveType === type).reduce((sum, leave) => sum + Number(leave.days || 0), 0)
-  }));
-}
-
-function buildStatusMix(leaves = []) {
-  const data = [
-    { name: "Pending", value: leaves.filter((leave) => leave.status === "pending").length, color: "#F59E0B" },
-    { name: "Approved", value: leaves.filter((leave) => leave.status === "approved").length, color: "#10B981" },
-    { name: "Rejected", value: leaves.filter((leave) => leave.status === "rejected").length, color: "#EF4444" }
-  ];
-  return data.some((item) => item.value) ? data : data.map((item, index) => ({ ...item, value: index === 1 ? 1 : 0 }));
-}
-
-function buildTeamAvailability(leaves = []) {
-  const approved = leaves.filter((leave) => leave.status === "approved").length;
-  const pending = leaves.filter((leave) => leave.status === "pending").length;
-  const total = Math.max(10, leaves.length + 8);
-  const away = Math.round((approved / total) * 100);
-  const pendingPercent = Math.round((pending / total) * 100);
-  const available = Math.max(0, 100 - away - pendingPercent);
-  const riskLabel = pendingPercent + away > 35 ? "High risk" : pendingPercent + away > 18 ? "Watch" : "Healthy";
-  const riskTone = riskLabel === "High risk" ? "rose" : riskLabel === "Watch" ? "amber" : "emerald";
-  return { available, pending: pendingPercent, away, riskLabel, riskTone };
-}
-
 function getRequestedDays(startDate, endDate) {
   if (!startDate || !endDate) return 0;
   const start = normalizeDate(startDate);
@@ -1180,14 +1040,21 @@ function getRequestedDays(startDate, endDate) {
   return Math.floor((end - start) / 86400000) + 1;
 }
 
-function getApprovalRate(leaves = []) {
-  const processed = leaves.filter((leave) => leave.status !== "pending");
-  if (!processed.length) return 0;
-  return Math.round((processed.filter((leave) => leave.status === "approved").length / processed.length) * 100);
+function shortDate(value) {
+  if (!value) return "--";
+  return new Date(value).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
-function sumDays(leaves = []) {
-  return leaves.reduce((sum, leave) => sum + Number(leave.days || 0), 0);
+function daysLeft(endDate) {
+  const remaining = Math.floor((normalizeDate(endDate) - startOfToday()) / 86400000) + 1;
+  return `${Math.max(0, remaining)} days left`;
+}
+
+function actionedBy(leave) {
+  if (leave.status === "pending") return "";
+  const actor = leave.approvedBy?.name || "Admin";
+  const date = shortDate(leave.approvedAt || leave.updatedAt);
+  return `${capitalize(leave.status)} by ${actor} · ${date}`;
 }
 
 function startOfToday() {
@@ -1204,17 +1071,6 @@ function upsertLeave(leaves = [], nextLeave) {
     ? leaves.map((leave) => String(leave._id) === id ? { ...leave, ...nextLeave } : leave)
     : [nextLeave, ...leaves];
   return nextLeaves.sort((a, b) => new Date(b.createdAt || b.startDate || 0) - new Date(a.createdAt || a.startDate || 0));
-}
-
-function buildLeaveActivity(event = {}) {
-  const leave = event.leave || {};
-  const employee = event.employee || leave.employee || {};
-  return {
-    id: `${leave._id || event.timestamp}-${Math.random().toString(36).slice(2)}`,
-    message: event.message || `${employee.name || "Employee"} leave ${leave.status || "updated"}`,
-    status: leave.status || "default",
-    timestamp: event.timestamp || new Date().toISOString()
-  };
 }
 
 function mergeHolidayData(holidays = []) {
@@ -1244,11 +1100,6 @@ function isDateInRange(date, startDate, endDate) {
 
 function getMedicalDocuments(leave) {
   return Array.isArray(leave?.medicalDocuments) ? leave.medicalDocuments.filter((document) => document?.name || document?.url) : [];
-}
-
-function buildMiniSeries(value = 0) {
-  const number = Number(value || 0);
-  return [Math.max(0, number - 2), Math.max(0, number - 1), number, number + 1, Math.max(0, number)];
 }
 
 function normalizeDate(value) {

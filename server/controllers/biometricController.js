@@ -3,6 +3,7 @@ import Attendance from "../models/Attendance.js";
 import User from "../models/User.js";
 import { recordAttendance } from "../services/attendanceService.js";
 import jwt from "jsonwebtoken";
+import bcrypt from "bcryptjs";
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
@@ -10,6 +11,7 @@ import {
   verifyRegistrationResponse
 } from "@simplewebauthn/server";
 import { getWebAuthnConfig } from "../utils/webAuthn.js";
+import { setAccessCookie, setRefreshCookie } from "../utils/authCookies.js";
 
 const serializeWebAuthnUser = (user) => {
   const safeUser = user.toObject ? user.toObject() : { ...user };
@@ -25,6 +27,13 @@ const signWebAuthnAccessToken = (user) =>
     { id: user._id, role: String(user.role || "employee").toLowerCase(), email: user.email, name: user.name },
     process.env.JWT_SECRET,
     { expiresIn: process.env.JWT_EXPIRES_IN || "15m" }
+  );
+
+const signWebAuthnRefreshToken = (user) =>
+  jwt.sign(
+    { id: user._id, tokenVersion: user.updatedAt?.getTime?.() || Date.now() },
+    process.env.JWT_REFRESH_SECRET || process.env.JWT_SECRET,
+    { expiresIn: process.env.JWT_REFRESH_EXPIRES_IN || "7d" }
   );
 
 export const getWebAuthnRegistrationOptions = async (req, res) => {
@@ -134,10 +143,14 @@ export const verifyWebAuthnAuthentication = async (req, res) => {
   credential.lastUsedAt = new Date();
   user.webAuthnChallenge = "";
   user.lastSeenAt = new Date();
+  const refreshToken = signWebAuthnRefreshToken(user);
+  user.refreshTokenHash = await bcrypt.hash(refreshToken, 10);
   await user.save();
 
   const token = signWebAuthnAccessToken(user);
-  res.json({ user: serializeWebAuthnUser(user), token });
+  setAccessCookie(res, token);
+  setRefreshCookie(res, refreshToken);
+  res.json({ user: serializeWebAuthnUser(user) });
 };
 
 /**
@@ -146,7 +159,7 @@ export const verifyWebAuthnAuthentication = async (req, res) => {
 export const registerDevice = async (req, res) => {
   try {
     const role = String(req.user.role || "").toLowerCase();
-    if (!["admin", "hr"].includes(role)) {
+    if (role !== "admin") {
       return res.status(403).json({ message: "Access denied" });
     }
 
@@ -204,7 +217,7 @@ export const updateDeviceStatus = async (req, res) => {
         ...(ipAddress && { ipAddress }),
         ...(macAddress && { macAddress })
       },
-      { new: true }
+      { returnDocument: "after" }
     );
 
     if (!device) {
@@ -229,7 +242,7 @@ export const updateDeviceStatus = async (req, res) => {
 export const getDevices = async (req, res) => {
   try {
     const role = String(req.user.role || "").toLowerCase();
-    if (!["admin", "hr"].includes(role)) {
+    if (role !== "admin") {
       return res.status(403).json({ message: "Access denied" });
     }
 
@@ -269,7 +282,7 @@ export const getDeviceDetails = async (req, res) => {
 export const updateDeviceConfig = async (req, res) => {
   try {
     const role = String(req.user.role || "").toLowerCase();
-    if (!["admin", "hr"].includes(role)) {
+    if (role !== "admin") {
       return res.status(403).json({ message: "Access denied" });
     }
 
@@ -286,7 +299,7 @@ export const updateDeviceConfig = async (req, res) => {
         ...(maxRetries !== undefined && { maxRetries }),
         ...(notes !== undefined && { notes })
       },
-      { new: true }
+      { returnDocument: "after" }
     );
 
     if (!device) {
@@ -308,7 +321,7 @@ export const updateDeviceConfig = async (req, res) => {
 export const assignEmployeesToDevice = async (req, res) => {
   try {
     const role = String(req.user.role || "").toLowerCase();
-    if (!["admin", "hr"].includes(role)) {
+    if (role !== "admin") {
       return res.status(403).json({ message: "Access denied" });
     }
 
@@ -328,7 +341,7 @@ export const assignEmployeesToDevice = async (req, res) => {
     const device = await BiometricDevice.findOneAndUpdate(
       { deviceId },
       { assignedEmployees: employeeIds },
-      { new: true }
+      { returnDocument: "after" }
     ).populate("assignedEmployees", "name email department");
 
     if (!device) {
@@ -373,6 +386,7 @@ export const recordBiometricAttendance = async (req, res) => {
       userId: employeeId,
       action,
       method: "biometric",
+      requiresApproval: String(req.user.role || "").toLowerCase() !== "admin" && action === "checkin",
       biometricData: {
         deviceId,
         scanQuality: scanQuality || 100
@@ -380,8 +394,10 @@ export const recordBiometricAttendance = async (req, res) => {
       duplicateIntervalMs: device.attendanceDelay || 300000
     });
 
-    res.status(201).json({
-      message: `Attendance ${action} recorded successfully`,
+    res.status(attendance.approvalStatus === "pending" ? 202 : 201).json({
+      message: attendance.approvalStatus === "pending"
+        ? "Biometric clock-in request sent for admin approval."
+        : `Attendance ${action} recorded successfully`,
       attendance
     });
   } catch (error) {
@@ -395,7 +411,7 @@ export const recordBiometricAttendance = async (req, res) => {
 export const getDeviceAttendanceLogs = async (req, res) => {
   try {
     const role = String(req.user.role || "").toLowerCase();
-    if (!["admin", "hr"].includes(role)) {
+    if (role !== "admin") {
       return res.status(403).json({ message: "Access denied" });
     }
 

@@ -13,9 +13,8 @@ import { isAdmin } from "../middleware/roleMiddleware.js";
 const router = express.Router();
 
 router.use(verifyToken);
-router.use(isAdmin);
-
 router.get("/", getProjects);
+router.use(isAdmin);
 router.post("/", createProject);
 router.put("/:id", updateProject);
 router.post("/:id/assign", assignEmployees);

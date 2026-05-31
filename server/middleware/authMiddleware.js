@@ -1,11 +1,14 @@
 import jwt from "jsonwebtoken";
 import User from "../models/User.js";
+import { accessCookieName } from "../utils/authCookies.js";
+import { normalizeRole } from "../utils/employeeProfile.js";
 
 export const verifyToken = async (req, res, next) => {
   const authHeader = req.headers.authorization || "";
-  const token = authHeader.startsWith("Bearer ")
+  const headerToken = authHeader.startsWith("Bearer ")
     ? authHeader.slice(7)
     : authHeader;
+  const token = req.cookies?.[accessCookieName] || headerToken;
 
   if (!token) return res.status(401).json({ message: "No token provided" });
 
@@ -20,7 +23,7 @@ export const verifyToken = async (req, res, next) => {
     req.user = {
       ...decoded,
       id: String(user._id),
-      role: user.role,
+      role: normalizeRole(user.role),
       email: user.email,
       name: user.name
     };
