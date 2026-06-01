@@ -7,10 +7,21 @@ const assignmentSchema = new mongoose.Schema({
     required: true
   },
   role: { type: String, default: "Contributor", trim: true },
+  priority: {
+    type: String,
+    enum: ["Low", "Medium", "High", "Critical"],
+    default: "Medium"
+  },
   joiningDate: { type: Date, default: Date.now },
   deadline: { type: Date, default: null },
   notes: { type: String, default: "", trim: true },
-  progress: { type: Number, default: 0, min: 0, max: 100 }
+  progress: { type: Number, default: 0, min: 0, max: 100 },
+  status: {
+    type: String,
+    enum: ["Pending", "Completed"],
+    default: "Pending"
+  },
+  completedAt: { type: Date, default: null }
 }, { _id: false });
 
 const milestoneSchema = new mongoose.Schema({

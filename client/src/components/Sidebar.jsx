@@ -4,7 +4,6 @@ import {
   Calendar,
   ChevronLeft,
   ClipboardCheck,
-  FileText,
   Home,
   LayoutGrid,
   MessageSquare,
@@ -25,18 +24,15 @@ const employeeSections = [
     label: "Workspace",
     items: [
       { name: "Dashboard", path: "/dashboard", icon: Home },
-      { name: "Profile", path: "/profile", icon: UserRound },
       { name: "Attendance", path: "/attendance", icon: ClipboardCheck },
       { name: "Leaves", path: "/leaves", icon: Plane },
       { name: "Tasks", path: "/tasks", icon: ListTodo },
-      { name: "Payroll", path: "/payroll", icon: WalletCards },
-      { name: "Reports", path: "/reports", icon: FileText }
+      { name: "Payroll", path: "/payroll", icon: WalletCards }
     ]
   },
   {
     label: "People",
     items: [
-      { name: "Documents", path: "/documents", icon: FileText },
       { name: "Chat", path: "/chat", icon: MessageSquare },
       { name: "Meetings", path: "/meetings", icon: Calendar }
     ]

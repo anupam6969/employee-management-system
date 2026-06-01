@@ -2,28 +2,23 @@ import Payroll from "../models/Payroll.js";
 import User from "../models/User.js";
 import Attendance from "../models/Attendance.js";
 import Leave from "../models/Leave.js";
+import Notification from "../models/Notification.js";
+import { getPayrollSettings as getStoredPayrollSettings, lockPayrollPeriod } from "../services/payrollSettingsService.js";
 
-let payrollSettings = {
-  processingDay: 28,
-  disbursementDay: 30,
-  currency: "INR",
-  financialYearStartMonth: 4,
-  autoCalculatePF: true,
-  autoCalculateESI: true,
-  autoCalculateTDS: true,
-  professionalTaxByState: true,
-  pfRate: 12,
-  esiRate: 3.25,
-  components: [
-    { name: "Basic", type: "Earning", calculation: "Fixed", value: 0 },
-    { name: "HRA", type: "Earning", calculation: "% of Basic", value: 40 },
-    { name: "Special Allowance", type: "Earning", calculation: "Fixed", value: 0 },
-    { name: "PF", type: "Deduction", calculation: "% of Basic", value: 12 },
-    { name: "ESI", type: "Deduction", calculation: "% of Basic", value: 3.25 },
-    { name: "TDS", type: "Deduction", calculation: "Fixed", value: 0 },
-    { name: "Professional Tax", type: "Deduction", calculation: "Fixed", value: 200 }
-  ]
+const componentAmount = (settings, name, basicSalary, fallback = 0) => {
+  const component = settings.components?.find((item) => String(item.name).trim().toLowerCase() === name.toLowerCase());
+  if (!component) return Number(fallback || 0);
+  return component.calculation === "% of Basic"
+    ? Math.round(basicSalary * (Number(component.value || 0) / 100))
+    : Number(component.value || 0);
 };
+
+const complianceDeductions = (settings, basicSalary) => ({
+  pfDeduction: settings.autoCalculatePF ? Math.round(basicSalary * (Number(settings.pfRate || 0) / 100)) : 0,
+  esiDeduction: settings.autoCalculateESI ? Math.round(basicSalary * (Number(settings.esiRate || 0) / 100)) : 0,
+  taxDeduction: settings.autoCalculateTDS ? componentAmount(settings, "TDS", basicSalary) : 0,
+  professionalTaxDeduction: settings.professionalTaxByState ? componentAmount(settings, "Professional Tax", basicSalary) : 0
+});
 
 const withNetSalary = (payload) => {
   const basicSalary = Number(payload.basicSalary || 0);
@@ -74,7 +69,10 @@ const buildPayslipPdf = (payroll) => {
     `Allowances: ${payroll.allowances}`,
     `Bonus: ${payroll.bonus}`,
     `Overtime: ${payroll.overtimeAmount || 0}`,
+    `PF Deduction: ${payroll.pfDeduction || 0}`,
+    `ESI Deduction: ${payroll.esiDeduction || 0}`,
     `Tax Deduction: ${payroll.taxDeduction || 0}`,
+    `Professional Tax: ${payroll.professionalTaxDeduction || 0}`,
     `Leave Deduction: ${payroll.leaveDeduction || 0}`,
     `Deductions: ${payroll.deductions}`,
     `Net Salary: ${payroll.netSalary}`
@@ -98,8 +96,11 @@ const buildPayslipPdf = (payroll) => {
   return Buffer.from(stream);
 };
 
-const calculatePayrollPayload = async (payload, generatedBy) => {
-  const employee = await User.findById(payload.employee).select("salary");
+const calculatePayrollPayload = async (payload, generatedBy, providedSettings) => {
+  const [employee, settings] = await Promise.all([
+    User.findById(payload.employee).select("salary payrollDetails"),
+    providedSettings || getStoredPayrollSettings()
+  ]);
 
   if (!employee) {
     const error = new Error("Employee not found");
@@ -126,6 +127,7 @@ const calculatePayrollPayload = async (payload, generatedBy) => {
   ]);
 
   const monthlySalary = Number(payload.basicSalary || employee.salary || 0);
+  const compliance = complianceDeductions(settings, monthlySalary);
   const workingDays = 22;
   const attendanceDays = attendanceRecords.length;
   const lateEntries = attendanceRecords.filter((record) => record.isLate || String(record.status || "").toLowerCase().includes("late")).length;
@@ -138,19 +140,23 @@ const calculatePayrollPayload = async (payload, generatedBy) => {
   const leaveDeduction = Math.round((monthlySalary / workingDays) * Math.max(unpaidLeaveDays, 0));
   const attendanceDeduction = attendanceDays ? 0 : Math.round(monthlySalary / workingDays);
   const lateDeduction = Math.round((monthlySalary / workingDays) * (lateEntries * 0.1));
-  const taxDeduction = payload.taxDeduction !== undefined
-    ? Number(payload.taxDeduction || 0)
-    : Math.round(monthlySalary * 0.1);
+  const taxDeduction = payload.taxDeduction !== undefined ? Number(payload.taxDeduction || 0) : compliance.taxDeduction;
 
   return withNetSalary({
     ...payload,
     basicSalary: monthlySalary,
+    hra: Number(payload.hra !== undefined ? payload.hra : employee.payrollDetails?.hra || componentAmount(settings, "HRA", monthlySalary)),
+    allowances: Number(payload.allowances !== undefined ? payload.allowances : employee.payrollDetails?.specialAllowance || componentAmount(settings, "Special Allowance", monthlySalary)),
     attendancePercentage,
     overtimeHours: Number(overtimeHours.toFixed(1)),
     overtimeAmount,
     taxDeduction,
     leaveDeduction,
-    deductions: Number(payload.deductions || 0) + attendanceDeduction + lateDeduction,
+    pfDeduction: compliance.pfDeduction,
+    esiDeduction: compliance.esiDeduction,
+    professionalTaxDeduction: compliance.professionalTaxDeduction,
+    deductions: Number(payload.deductions || 0) + compliance.pfDeduction + compliance.esiDeduction + compliance.professionalTaxDeduction + attendanceDeduction + lateDeduction,
+    currency: settings.currency,
     notes: payload.notes || `Auto calculated: ${attendanceDays} attendance day(s), ${lateEntries} late entrie(s), ${unpaidLeaveDays} leave day(s).`,
     generatedBy
   });
@@ -245,7 +251,10 @@ export const getPayrollSummary = async (req, res) => {
   const now = new Date();
   const month = Number(req.query.month || now.getMonth() + 1);
   const year = Number(req.query.year || now.getFullYear());
-  const records = await Payroll.find({ month, year }).populate({ path: "employee", select: "employeeId name department designation salary payrollDetails" });
+  const [records, payrollSettings] = await Promise.all([
+    Payroll.find({ month, year }).populate({ path: "employee", select: "employeeId name department designation salary payrollDetails" }),
+    getStoredPayrollSettings()
+  ]);
   const employees = await User.countDocuments({ role: "employee" });
   const totals = records.reduce((acc, item) => {
     acc.basicSalary += Number(item.basicSalary || 0);
@@ -326,28 +335,50 @@ export const getPayrollRuns = async (req, res) => {
 export const createPayrollRun = async (req, res) => {
   const month = Number(req.body.month);
   const year = Number(req.body.year);
+  const lockAttendance = Boolean(req.body.lockAttendance);
+  const sendPayslips = Boolean(req.body.sendPayslips);
+  const settings = await getStoredPayrollSettings();
   const employees = await User.find({ role: "employee" }).select("salary payrollDetails");
   const created = [];
+
+  if (lockAttendance) {
+    await lockPayrollPeriod({ month, year, lockedBy: req.user.id });
+    const monthStart = new Date(year, month - 1, 1);
+    const monthEnd = new Date(year, month, 0, 23, 59, 59, 999);
+    await Attendance.updateMany(
+      { date: { $gte: monthStart, $lte: monthEnd } },
+      { payrollLockedAt: new Date(), payrollLockPeriod: `${year}-${String(month).padStart(2, "0")}` }
+    );
+  }
 
   for (const employee of employees) {
     const exists = await Payroll.findOne({ employee: employee._id, month, year });
     if (exists) continue;
     const basicSalary = Number(employee.payrollDetails?.basicSalary || employee.salary || 0);
-    const payload = withNetSalary({
+    const payload = await calculatePayrollPayload({
       employee: employee._id,
       month,
       year,
       basicSalary,
-      hra: Number(employee.payrollDetails?.hra || Math.round(basicSalary * 0.4)),
-      allowances: Number(employee.payrollDetails?.specialAllowance || 0),
-      deductions: Math.round(basicSalary * ((employee.payrollDetails?.pfContribution ?? 12) / 100)),
       status: "processed",
-      generatedBy: req.user.id
-    });
-    created.push(await Payroll.create(payload));
+      attendanceLocked: lockAttendance,
+      payslipNotificationSent: sendPayslips
+    }, req.user.id, settings);
+    const payroll = await Payroll.create(payload);
+    created.push(payroll);
+    if (sendPayslips) {
+      await Notification.create({
+        recipient: employee._id,
+        sender: req.user.id,
+        type: "payroll",
+        title: "Payslip generated",
+        message: `Your payslip for ${month}/${year} is available.`,
+        link: "/payroll"
+      });
+    }
   }
 
-  res.status(201).json({ month, year, created: created.length });
+  res.status(201).json({ month, year, created: created.length, attendanceLocked: lockAttendance, payslipsSent: sendPayslips });
 };
 
 export const getPayslips = async (req, res) => {
@@ -361,10 +392,30 @@ export const getPayslips = async (req, res) => {
 };
 
 export const getPayrollSettings = async (req, res) => {
-  res.json(payrollSettings);
+  const settings = await getStoredPayrollSettings();
+  res.json(settings);
 };
 
 export const updatePayrollSettings = async (req, res) => {
-  payrollSettings = { ...payrollSettings, ...req.body };
-  res.json(payrollSettings);
+  const settings = await getStoredPayrollSettings();
+  const allowedFields = [
+    "processingDay",
+    "disbursementDay",
+    "currency",
+    "financialYearStartMonth",
+    "autoCalculatePF",
+    "autoCalculateESI",
+    "autoCalculateTDS",
+    "professionalTaxByState",
+    "pfRate",
+    "esiRate",
+    "components"
+  ];
+
+  allowedFields.forEach((field) => {
+    if (req.body[field] !== undefined) settings[field] = req.body[field];
+  });
+
+  await settings.save();
+  res.json(settings);
 };

@@ -104,7 +104,9 @@ const schema = new mongoose.Schema({
   // Audit trail
   isEdited: { type: Boolean, default: false },
   editedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
-  editedAt: { type: Date, default: null }
+  editedAt: { type: Date, default: null },
+  payrollLockedAt: { type: Date, default: null },
+  payrollLockPeriod: { type: String, default: "", trim: true }
 }, { timestamps: true });
 
 schema.index({ userId: 1, date: -1 });

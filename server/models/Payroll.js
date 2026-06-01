@@ -13,6 +13,9 @@ const schema = new mongoose.Schema({
   allowances: { type: Number, default: 0, min: 0 },
   bonus: { type: Number, default: 0, min: 0 },
   deductions: { type: Number, default: 0, min: 0 },
+  pfDeduction: { type: Number, default: 0, min: 0 },
+  esiDeduction: { type: Number, default: 0, min: 0 },
+  professionalTaxDeduction: { type: Number, default: 0, min: 0 },
   attendancePercentage: { type: Number, default: 100, min: 0, max: 100 },
   overtimeHours: { type: Number, default: 0, min: 0 },
   overtimeAmount: { type: Number, default: 0, min: 0 },
@@ -30,6 +33,9 @@ const schema = new mongoose.Schema({
     ref: "User",
     required: true
   },
+  currency: { type: String, default: "INR", trim: true, uppercase: true },
+  attendanceLocked: { type: Boolean, default: false },
+  payslipNotificationSent: { type: Boolean, default: false },
   paidAt: { type: Date, default: null }
 }, { timestamps: true });
 

@@ -55,6 +55,7 @@ export default function Payroll() {
       setRuns(runsRes.data || []);
       setPayslips(payslipRes.data || []);
       setSettings(settingsRes.data || null);
+      setPayrollCurrency(settingsRes.data?.currency);
     } catch (error) {
       setMessage(error.response?.data?.message || "Unable to load payroll data.");
     } finally {
@@ -79,15 +80,16 @@ export default function Payroll() {
   };
 
   const runPayroll = async (payload) => {
-    await api.post("/payroll/runs", payload);
+    const { data } = await api.post("/payroll/runs", payload);
     setRunModalOpen(false);
-    setMessage("Payroll run initiated.");
+    setMessage(`Payroll processed for ${data.created} employee(s).${data.attendanceLocked ? " Attendance locked." : ""}${data.payslipsSent ? " Payslip notifications sent." : ""}`);
     await loadData();
   };
 
   const saveSettings = async (payload) => {
     const { data } = await api.patch("/payroll/settings", payload);
     setSettings(data);
+    setPayrollCurrency(data.currency);
     setMessage("Payroll settings saved.");
   };
 
@@ -560,8 +562,8 @@ function SettingsTab({ settings, onSave }) {
   return (
     <div className="space-y-5">
       <Card className="p-5 sm:p-6"><SectionHeader title="Salary Components" actions={<Button size="sm" icon={Plus} onClick={() => setDraft({ ...draft, components: [...draft.components, { name: "New Component", type: "Earning", calculation: "Fixed", value: 0 }] })}>Add Component</Button>} /><div className="mt-5 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800"><table className="w-full table-fixed text-left text-sm"><colgroup><col className="w-[34%]" /><col className="w-[20%]" /><col className="w-[26%]" /><col className="w-[20%]" /></colgroup><thead className="bg-slate-50 text-slate-500 dark:bg-slate-950"><tr>{["Name", "Type", "Calculation", "Value"].map((label) => <th key={label} className="px-4 py-3">{label}</th>)}</tr></thead><tbody>{draft.components?.map((item, index) => <tr key={`${item.name}-${index}`} className="border-t border-slate-100 dark:border-slate-800"><td className="px-4 py-3"><input value={item.name} onChange={(event) => updateComponent(index, { name: event.target.value })} className={inputClass} /></td><td className="px-4 py-3"><select value={item.type} onChange={(event) => updateComponent(index, { type: event.target.value })} className={inputClass}><option>Earning</option><option>Deduction</option></select></td><td className="px-4 py-3"><select value={item.calculation} onChange={(event) => updateComponent(index, { calculation: event.target.value })} className={inputClass}><option>Fixed</option><option>% of Basic</option></select></td><td className="px-4 py-3"><input type="number" value={item.value} onChange={(event) => updateComponent(index, { value: Number(event.target.value) })} className={inputClass} /></td></tr>)}</tbody></table></div></Card>
-      <Card className="p-5 sm:p-6"><SectionHeader title="Payroll Schedule" /><div className="mt-5 grid gap-4 md:grid-cols-4"><Field label="Processing Date"><input type="number" value={draft.processingDay || ""} onChange={(event) => setDraft({ ...draft, processingDay: Number(event.target.value) })} className={inputClass} /></Field><Field label="Disbursement Date"><input type="number" value={draft.disbursementDay || ""} onChange={(event) => setDraft({ ...draft, disbursementDay: Number(event.target.value) })} className={inputClass} /></Field><Field label="Currency"><input value={draft.currency || "INR"} onChange={(event) => setDraft({ ...draft, currency: event.target.value })} className={inputClass} /></Field><Field label="FY Start Month"><input type="number" value={draft.financialYearStartMonth || ""} onChange={(event) => setDraft({ ...draft, financialYearStartMonth: Number(event.target.value) })} className={inputClass} /></Field></div></Card>
-      <Card className="p-5 sm:p-6"><SectionHeader title="Compliance" /><div className="mt-5 grid gap-4 md:grid-cols-4">{["autoCalculatePF", "autoCalculateESI", "autoCalculateTDS", "professionalTaxByState"].map((key) => <label key={key} className="flex items-center justify-between rounded-xl border border-slate-200 p-4 dark:border-slate-800"><span className="text-sm font-semibold text-slate-700 dark:text-slate-200">{labelize(key)}</span><input type="checkbox" checked={Boolean(draft[key])} onChange={(event) => setDraft({ ...draft, [key]: event.target.checked })} /></label>)}<Field label="PF Rate"><input type="number" value={draft.pfRate || ""} onChange={(event) => setDraft({ ...draft, pfRate: Number(event.target.value) })} className={inputClass} /></Field><Field label="ESI Rate"><input type="number" value={draft.esiRate || ""} onChange={(event) => setDraft({ ...draft, esiRate: Number(event.target.value) })} className={inputClass} /></Field></div><Button className="mt-5" onClick={() => onSave(draft)}>Save Settings</Button></Card>
+      <Card className="p-5 sm:p-6"><SectionHeader title="Payroll Schedule" /><div className="mt-5 grid gap-4 md:grid-cols-4"><Field label="Processing Date"><input type="number" min="1" max="31" value={draft.processingDay || ""} onChange={(event) => setDraft({ ...draft, processingDay: Number(event.target.value) })} className={inputClass} /></Field><Field label="Disbursement Date"><input type="number" min="1" max="31" value={draft.disbursementDay || ""} onChange={(event) => setDraft({ ...draft, disbursementDay: Number(event.target.value) })} className={inputClass} /></Field><Field label="Currency"><select value={draft.currency || "INR"} onChange={(event) => setDraft({ ...draft, currency: event.target.value })} className={inputClass}>{["INR", "USD", "EUR", "GBP"].map((currencyCode) => <option key={currencyCode}>{currencyCode}</option>)}</select></Field><Field label="FY Start Month"><input type="number" min="1" max="12" value={draft.financialYearStartMonth || ""} onChange={(event) => setDraft({ ...draft, financialYearStartMonth: Number(event.target.value) })} className={inputClass} /></Field></div></Card>
+      <Card className="p-5 sm:p-6"><SectionHeader title="Compliance" /><div className="mt-5 grid gap-4 md:grid-cols-4">{["autoCalculatePF", "autoCalculateESI", "autoCalculateTDS", "professionalTaxByState"].map((key) => <label key={key} className="flex items-center justify-between rounded-xl border border-slate-200 p-4 dark:border-slate-800"><span className="text-sm font-semibold text-slate-700 dark:text-slate-200">{labelize(key)}</span><input type="checkbox" checked={Boolean(draft[key])} onChange={(event) => setDraft({ ...draft, [key]: event.target.checked })} /></label>)}<Field label="PF Rate"><input type="number" min="0" max="100" step="0.01" value={draft.pfRate || ""} onChange={(event) => setDraft({ ...draft, pfRate: Number(event.target.value) })} className={inputClass} /></Field><Field label="ESI Rate"><input type="number" min="0" max="100" step="0.01" value={draft.esiRate || ""} onChange={(event) => setDraft({ ...draft, esiRate: Number(event.target.value) })} className={inputClass} /></Field></div><Button className="mt-5" onClick={() => onSave(draft)}>Save Settings</Button></Card>
     </div>
   );
 }
@@ -613,10 +615,10 @@ function PayslipModal({ payslip, onClose, onDownload }) {
               </div>
               <div>
                 <h3 className="text-sm font-bold uppercase tracking-[0.12em] text-rose-600 dark:text-rose-300">Deductions</h3>
-                <PayLine label="PF" value={Math.round(Number(payslip.basicSalary || 0) * 0.12)} />
-                <PayLine label="ESI" value={isPreview ? 0 : 300} />
+                <PayLine label="PF" value={payslip.pfDeduction || 0} />
+                <PayLine label="ESI" value={payslip.esiDeduction || 0} />
                 <PayLine label="TDS" value={payslip.taxDeduction || 0} />
-                <PayLine label="Prof. Tax" value={isPreview ? 0 : 200} />
+                <PayLine label="Prof. Tax" value={payslip.professionalTaxDeduction || 0} />
               </div>
             </div>
           </div>
@@ -646,7 +648,7 @@ function RunPayrollModal({ open, employees, summary, month, year, onClose, onSub
         <div className="grid gap-3 sm:grid-cols-2"><Field label="Month"><select value={form.month} onChange={(event) => setForm({ ...form, month: Number(event.target.value) })} className={inputClass}>{Array.from({ length: 12 }, (_, index) => <option key={index + 1} value={index + 1}>{monthName(index + 1)}</option>)}</select></Field><Field label="Year"><input type="number" value={form.year} onChange={(event) => setForm({ ...form, year: Number(event.target.value) })} className={inputClass} /></Field></div>
         <div className="rounded-2xl bg-slate-50 p-4 dark:bg-slate-950"><p className="font-semibold">Employees: {employees.length}</p><p className="text-sm text-slate-500">Estimated gross: {currency(summary?.breakdown?.grossSalary)}</p></div>
         <label className="flex gap-2 text-sm font-semibold"><input type="checkbox" checked={form.lockAttendance} onChange={(event) => setForm({ ...form, lockAttendance: event.target.checked })} /> Lock attendance before processing</label>
-        <label className="flex gap-2 text-sm font-semibold"><input type="checkbox" checked={form.sendPayslips} onChange={(event) => setForm({ ...form, sendPayslips: event.target.checked })} /> Send payslips automatically after approval</label>
+        <label className="flex gap-2 text-sm font-semibold"><input type="checkbox" checked={form.sendPayslips} onChange={(event) => setForm({ ...form, sendPayslips: event.target.checked })} /> Send payslip notifications after processing</label>
         <Button className="w-full" icon={Play} onClick={() => onSubmit(form)}>Process Payroll</Button>
       </div>
     </Modal>
@@ -711,7 +713,8 @@ function maskBank(bank = "Bank", account = "") { return `${bank || "Bank"} •�
 function maskPan(pan = "") { const value = String(pan || "ABCPX0000F"); return `${value.slice(0, 5)}••••${value.slice(-1)}`; }
 function labelize(value) { return String(value).replace(/([A-Z])/g, " $1").replace(/^./, (char) => char.toUpperCase()); }
 function initials(name = "Employee") { return String(name).split(" ").filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "EM"; }
-function currency(value) { return `₹ ${Number(value || 0).toLocaleString("en-IN")}`; }
+function setPayrollCurrency(value) { if (typeof window !== "undefined") window.localStorage.setItem("payrollCurrency", value || "INR"); }
+function currency(value) { const code = typeof window === "undefined" ? "INR" : window.localStorage.getItem("payrollCurrency") || "INR"; return new Intl.NumberFormat("en-IN", { style: "currency", currency: code }).format(Number(value || 0)); }
 function shortDate(value) { if (!value) return "--"; return new Date(value).toLocaleDateString("en-US", { month: "short", day: "numeric" }); }
 function fullDate(year, month, day) { return new Date(year, month - 1, day).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }); }
 function monthName(month) { return new Date(2026, Number(month) - 1, 1).toLocaleDateString("en-US", { month: "long" }); }

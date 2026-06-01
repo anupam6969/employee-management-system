@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { motion as Motion } from "framer-motion";
 import {
   AlertCircle,
+  Check,
   CheckCheck,
   Loader2,
   MessageCircle,
@@ -16,6 +17,7 @@ import {
 } from "lucide-react";
 import Layout from "../components/Layout";
 import api from "../lib/api";
+import getSocket from "../lib/socket";
 import { useAuth } from "../context/AuthContext";
 import { formatTime } from "../utils/format";
 import Avatar from "../components/ui/Avatar";
@@ -23,7 +25,6 @@ import Badge from "../components/ui/Badge";
 import Button from "../components/ui/Button";
 import Card from "../components/ui/Card";
 import EmptyState from "../components/ui/EmptyState";
-import Page from "../components/ui/Page";
 import Skeleton from "../components/ui/Skeleton";
 
 export default function Chat() {
@@ -39,7 +40,14 @@ export default function Chat() {
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
+  const [onlineUserIds, setOnlineUserIds] = useState([]);
+  const [conversationSummaries, setConversationSummaries] = useState({});
   const bottomRef = useRef(null);
+
+  const loadConversationSummaries = async () => {
+    const { data } = await api.get("/messages/summaries");
+    setConversationSummaries(Object.fromEntries((data || []).map((summary) => [String(summary.teammateId), summary])));
+  };
 
   useEffect(() => {
     let active = true;
@@ -54,6 +62,7 @@ export default function Chat() {
         if (!active) return;
         const filtered = data.filter((member) => getUserId(member) !== currentUserId);
         setTeam(filtered);
+        await loadConversationSummaries();
         setSelectedUser((current) => {
           const currentId = getUserId(current);
           return filtered.some((member) => getUserId(member) === currentId) ? current : filtered[0] || null;
@@ -87,7 +96,11 @@ export default function Chat() {
         const { data } = await api.get("/messages", {
           params: { userA: currentUserId, userB: selectedUserId }
         });
-        if (active) setMessages(data);
+        if (active) {
+          setMessages(data);
+          await api.patch(`/messages/seen/${selectedUserId}`);
+          await loadConversationSummaries();
+        }
       } catch (requestError) {
         if (active && !silent) setError(requestError.response?.data?.message || "Unable to load messages.");
       } finally {
@@ -107,6 +120,48 @@ export default function Chat() {
   }, [currentUserId, selectedUserId]);
 
   useEffect(() => {
+    if (!currentUserId) return undefined;
+
+    const socket = getSocket();
+    const handleConnect = () => socket.emit("join", currentUserId);
+    const handleOnlineUsers = (ids = []) => setOnlineUserIds(ids.map(String));
+    const handleIncomingMessage = (message) => {
+      const sender = getActorId(message.sender);
+      const receiver = getActorId(message.receiver);
+      const belongsToConversation = [sender, receiver].includes(currentUserId) && [sender, receiver].includes(selectedUserId);
+      if (!belongsToConversation) {
+        void loadConversationSummaries();
+        return;
+      }
+      setMessages((current) => current.some((item) => item._id === message._id) ? current : [...current, message]);
+      if (sender === selectedUserId && receiver === currentUserId) {
+        void api.patch(`/messages/seen/${selectedUserId}`).then(loadConversationSummaries);
+      } else {
+        void loadConversationSummaries();
+      }
+    };
+    const handleMessagesSeen = ({ sender, receiver } = {}) => {
+      if (String(sender) !== currentUserId || String(receiver) !== selectedUserId) return;
+      setMessages((current) => current.map((message) => getActorId(message.sender) === currentUserId ? { ...message, seen: true } : message));
+      void loadConversationSummaries();
+    };
+
+    socket.on("connect", handleConnect);
+    socket.on("onlineUsers", handleOnlineUsers);
+    socket.on("receiveMessage", handleIncomingMessage);
+    socket.on("messages:seen", handleMessagesSeen);
+    if (!socket.connected) socket.connect();
+    else handleConnect();
+
+    return () => {
+      socket.off("connect", handleConnect);
+      socket.off("onlineUsers", handleOnlineUsers);
+      socket.off("receiveMessage", handleIncomingMessage);
+      socket.off("messages:seen", handleMessagesSeen);
+    };
+  }, [currentUserId, selectedUserId]);
+
+  useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages, selectedUserId]);
 
@@ -117,10 +172,9 @@ export default function Chat() {
       return [member.name, member.email, member.department, member.role]
         .filter(Boolean)
         .some((value) => String(value).toLowerCase().includes(query));
-    });
-  }, [search, team]);
+    }).sort((a, b) => compareRecipients(a, b, conversationSummaries, onlineUserIds));
+  }, [conversationSummaries, onlineUserIds, search, team]);
 
-  const activeMembers = useMemo(() => team.filter((member) => getPresence(member).status === "online").length, [team]);
   const lastMessage = messages[messages.length - 1];
 
   const sendMessage = async (event) => {
@@ -152,6 +206,7 @@ export default function Chat() {
         text: trimmedText
       });
       setMessages((current) => current.map((message) => (message._id === optimisticId ? data : message)));
+      await loadConversationSummaries();
     } catch (requestError) {
       setMessages((current) => current.filter((message) => message._id !== optimisticId));
       setText(trimmedText);
@@ -163,21 +218,9 @@ export default function Chat() {
 
   return (
     <Layout>
-      <Page
-        eyebrow="Chat"
-        title="Team Conversation"
-        description="A focused communication hub for quick alignment, handoffs, and employee support."
-        className="max-w-[1600px]"
-        actions={
-          <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-600 shadow-sm dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
-            <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 shadow-[0_0_0_4px_rgba(16,185,129,0.12)]" />
-            {activeMembers} active now
-          </div>
-        }
-      >
-        <div>
-          <Card className="overflow-hidden border-white/70 bg-white/85 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/85">
-            <div className="grid min-h-[720px] lg:h-[calc(100vh-210px)] lg:min-h-[680px] lg:grid-cols-[360px_1fr]">
+      <div className="-mx-4 -mb-6 -mt-6 sm:-mx-6 lg:-mx-8">
+          <Card className="overflow-hidden rounded-none border-x-0 border-b-0 border-white/70 bg-white/85 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/85">
+            <div className="grid min-h-[calc(100vh-94px)] lg:h-[calc(100vh-94px)] lg:grid-cols-[360px_1fr]">
               <aside className="flex min-h-0 flex-col border-b border-slate-200 bg-slate-50/80 dark:border-slate-800 dark:bg-slate-950/70 lg:border-b-0 lg:border-r">
                 <div className="border-b border-slate-200 p-4 dark:border-slate-800">
                   <div className="flex items-center justify-between gap-3">
@@ -212,6 +255,8 @@ export default function Chat() {
                     <RecipientButton
                       key={getUserId(member)}
                       member={member}
+                      onlineUserIds={onlineUserIds}
+                      summary={conversationSummaries[getUserId(member)]}
                       active={selectedUserId === getUserId(member)}
                       onClick={() => setSelectedUser(member)}
                     />
@@ -228,7 +273,7 @@ export default function Chat() {
               </aside>
 
               <section className="flex min-w-0 min-h-0 flex-col">
-                <ConversationHeader selectedUser={selectedUser} lastMessage={lastMessage} />
+                <ConversationHeader selectedUser={selectedUser} lastMessage={lastMessage} onlineUserIds={onlineUserIds} />
 
                 {error && (
                   <div className="mx-5 mt-5 flex items-center gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300">
@@ -295,15 +340,13 @@ export default function Chat() {
               </section>
             </div>
           </Card>
-
-        </div>
-      </Page>
+      </div>
     </Layout>
   );
 }
 
-function RecipientButton({ member, active, onClick }) {
-  const presence = getPresence(member);
+function RecipientButton({ member, active, onlineUserIds, summary, onClick }) {
+  const presence = getPresence(member, onlineUserIds);
 
   return (
     <Motion.button
@@ -325,14 +368,17 @@ function RecipientButton({ member, active, onClick }) {
           <p className="truncate font-semibold text-slate-950 dark:text-white">{member.name}</p>
           <span className="shrink-0 text-xs text-slate-400">{presence.label}</span>
         </div>
-        <p className="mt-0.5 truncate text-sm text-slate-500 dark:text-slate-400">{member.department || member.role || member.email}</p>
+        <div className="mt-0.5 flex items-center gap-2">
+          <p className="min-w-0 flex-1 truncate text-sm text-slate-500 dark:text-slate-400">{summary?.lastMessage?.text || member.department || member.role || member.email}</p>
+          {summary?.unreadCount > 0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-blue-600 px-1 text-[11px] font-bold text-white">{summary.unreadCount}</span>}
+        </div>
       </div>
     </Motion.button>
   );
 }
 
-function ConversationHeader({ selectedUser, lastMessage }) {
-  const presence = getPresence(selectedUser);
+function ConversationHeader({ selectedUser, lastMessage, onlineUserIds }) {
+  const presence = getPresence(selectedUser, onlineUserIds);
 
   return (
     <div className="border-b border-slate-200 bg-white/90 p-4 backdrop-blur dark:border-slate-800 dark:bg-slate-900/90 sm:p-5">
@@ -381,7 +427,7 @@ function MessageBubble({ message, own }) {
         <p className="whitespace-pre-wrap break-words text-sm leading-6">{message.text}</p>
         <div className={`mt-2 flex items-center justify-end gap-1.5 text-xs ${own ? "text-blue-100" : "text-slate-400"}`}>
           <span>{formatTime(message.createdAt)}</span>
-          {own && (message.pending ? <Loader2 size={13} className="animate-spin" /> : <CheckCheck size={13} />)}
+          {own && (message.pending ? <Loader2 size={13} className="animate-spin" /> : message.seen ? <CheckCheck size={13} /> : <Check size={13} />)}
         </div>
       </div>
     </Motion.div>
@@ -450,13 +496,22 @@ function isOwnMessage(message, user) {
   return sender === getUserId(user) || sender === user?.name;
 }
 
-function getPresence(member) {
+function getPresence(member, onlineUserIds = []) {
   if (!member) {
     return {
       status: "offline",
       label: "Offline",
       description: "No presence data",
       dot: "bg-slate-300"
+    };
+  }
+
+  if (onlineUserIds.includes(getUserId(member))) {
+    return {
+      status: "online",
+      label: "Online",
+      description: "Available now",
+      dot: "bg-emerald-500"
     };
   }
 
@@ -487,6 +542,26 @@ function getPresence(member) {
     description: "May respond later",
     dot: "bg-slate-300"
   };
+}
+
+function compareRecipients(a, b, summaries = {}, onlineUserIds = []) {
+  const aId = getUserId(a);
+  const bId = getUserId(b);
+  const aSummary = summaries[aId];
+  const bSummary = summaries[bId];
+  const aHasMessage = Boolean(aSummary?.lastMessage);
+  const bHasMessage = Boolean(bSummary?.lastMessage);
+
+  if (aHasMessage !== bHasMessage) return aHasMessage ? -1 : 1;
+  if (aHasMessage && bHasMessage) {
+    const timeDifference = new Date(bSummary.lastMessage.createdAt) - new Date(aSummary.lastMessage.createdAt);
+    if (timeDifference) return timeDifference;
+  }
+
+  const aOnline = getPresence(a, onlineUserIds).status === "online";
+  const bOnline = getPresence(b, onlineUserIds).status === "online";
+  if (aOnline !== bOnline) return aOnline ? -1 : 1;
+  return String(a.name || "").localeCompare(String(b.name || ""));
 }
 
 function formatMessageDay(value) {

@@ -87,10 +87,13 @@ export const assignEmployees = async (req, res) => {
     const nextAssignment = {
       employee: employeeId,
       role: assignment.role || "Contributor",
+      priority: assignment.priority || "Medium",
       joiningDate: assignment.joiningDate || new Date(),
       deadline: assignment.deadline || project.deadline,
       notes: assignment.notes || "",
-      progress: Number(assignment.progress || 0)
+      progress: Number(assignment.progress || 0),
+      status: assignment.status || "Pending",
+      completedAt: assignment.completedAt || null
     };
 
     if (existingIndex >= 0) {
@@ -114,6 +117,36 @@ export const assignEmployees = async (req, res) => {
 
   const hydrated = await hydrateProject(project._id);
   emitProjectEvent(req, hydrated, "assigned", `${hydrated.name} assignment updated`);
+  res.json(hydrated);
+};
+
+export const completeOwnAssignment = async (req, res) => {
+  const project = await Project.findOne({
+    _id: req.params.id,
+    "assignments.employee": req.user.id
+  });
+
+  if (!project) {
+    return res.status(404).json({ message: "Assigned project not found" });
+  }
+
+  const assignment = project.assignments.find((item) => String(item.employee) === String(req.user.id));
+  assignment.status = "Completed";
+  assignment.progress = 100;
+  assignment.completedAt = new Date();
+  await project.save();
+
+  await Notification.create({
+    recipient: project.createdBy,
+    sender: req.user.id,
+    type: "task",
+    title: "Project completed",
+    message: `${req.user.name || "Employee"} completed ${project.name}`,
+    link: "/admin/projects"
+  }).catch(() => null);
+
+  const hydrated = await hydrateProject(project._id);
+  emitProjectEvent(req, hydrated, "completed", `${req.user.name || "Employee"} completed ${hydrated.name}`);
   res.json(hydrated);
 };
 

@@ -23,7 +23,7 @@ const titles = {
   "/employees": "Employees"
 };
 
-export default function Navbar({ onMenuClick }) {
+export default function Navbar({ onMenuClick, sidebarCollapsed = false }) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const { user, logout } = useAuth();
@@ -41,7 +41,7 @@ export default function Navbar({ onMenuClick }) {
   };
 
   return (
-    <header className="sticky top-0 z-30 border-b border-slate-200 bg-slate-50/90 px-4 py-3 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-950/85 sm:px-6 lg:px-8">
+    <header className={`fixed left-0 right-0 top-0 z-30 border-b border-slate-200 bg-slate-50/90 px-4 py-3 backdrop-blur-xl transition-all duration-300 dark:border-slate-800 dark:bg-slate-950/85 sm:px-6 lg:px-8 ${sidebarCollapsed ? "lg:left-24" : "lg:left-72"}`}>
       <div className="flex items-center justify-between gap-4">
         <div className="flex min-w-0 items-center gap-3">
           <button type="button" onClick={onMenuClick} className="rounded-2xl p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 lg:hidden" aria-label="Open navigation">

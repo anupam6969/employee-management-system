@@ -4,6 +4,7 @@ import Notification from "../models/Notification.js";
 import { cosineSimilarity, hasBasicLiveness } from "../utils/faceMatch.js";
 import { calculateWorkMinutes, deriveStatus, emitAttendanceEvent, getDayRange, recordAttendance } from "../services/attendanceService.js";
 import { getLateMinutes } from "../utils/attendanceShift.js";
+import { isPayrollPeriodLocked } from "../services/payrollSettingsService.js";
 import mongoose from "mongoose";
 
 const FACE_MATCH_THRESHOLD = Number(process.env.FACE_MATCH_THRESHOLD || 0.86);
@@ -183,6 +184,10 @@ export const reviewClockInRequest = async (req, res) => {
     return res.status(404).json({ message: "Attendance request not found" });
   }
 
+  if (await isPayrollPeriodLocked(record.date)) {
+    return res.status(409).json({ message: "Attendance is locked because payroll has already been processed for this month." });
+  }
+
   if (record.approvalStatus !== "pending") {
     return res.status(409).json({ message: "Clock-in request has already been reviewed" });
   }
@@ -276,6 +281,9 @@ export const patchAttendanceRecord = async (req, res) => {
   }
 
   const { start } = getDayRange(req.body.date ? new Date(req.body.date) : new Date());
+  if (await isPayrollPeriodLocked(start)) {
+    return res.status(409).json({ message: "Attendance is locked because payroll has already been processed for this month." });
+  }
   const update = {
     status,
     method: "manual",
@@ -369,6 +377,10 @@ export const patchCheckInApprovalRequest = async (req, res) => {
   const record = await Attendance.findById(req.params.id);
   if (!record) {
     return res.status(404).json({ message: "Attendance request not found" });
+  }
+
+  if (await isPayrollPeriodLocked(record.date)) {
+    return res.status(409).json({ message: "Attendance is locked because payroll has already been processed for this month." });
   }
 
   const actionAt = req.body.approvedAt ? new Date(req.body.approvedAt) : new Date();

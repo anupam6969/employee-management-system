@@ -1,6 +1,7 @@
 import Attendance from "../models/Attendance.js";
 import User from "../models/User.js";
 import { getLateMinutes, getShiftDayRange, getShiftTiming, isWithinShiftWindow } from "../utils/attendanceShift.js";
+import { isPayrollPeriodLocked } from "./payrollSettingsService.js";
 
 const DUPLICATE_INTERVAL_MS = Number(process.env.ATTENDANCE_DUPLICATE_INTERVAL_MS || 300000);
 const LATE_GRACE_MINUTES = Number(process.env.ATTENDANCE_LATE_GRACE_MINUTES || 15);
@@ -94,6 +95,11 @@ export const recordAttendance = async ({
 }) => {
   const normalizedAction = String(action || "checkin").toLowerCase();
   const now = new Date();
+  if (await isPayrollPeriodLocked(now)) {
+    const error = new Error("Attendance is locked because payroll has already been processed for this month.");
+    error.statusCode = 409;
+    throw error;
+  }
   const employee = await User.findById(userId).select("shiftDetails");
   const shiftDetails = employee?.shiftDetails || "";
   const { start: shiftDate } = getShiftDayRange(now, shiftDetails);

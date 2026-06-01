@@ -14,6 +14,7 @@ import Skeleton from "../components/ui/Skeleton";
 const tabs = ["All Projects", "Assign Project", "Team Overview"];
 const statuses = ["All", "Active", "Completed", "On Hold"];
 const roleOptions = ["Contributor", "Lead", "Reviewer"];
+const priorityOptions = ["Low", "Medium", "High", "Critical"];
 const inputClass = "h-11 w-full rounded-2xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-800 outline-none transition focus:border-blue-300 focus:ring-2 focus:ring-blue-100 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100";
 const textareaClass = "min-h-24 w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition focus:border-blue-300 focus:ring-2 focus:ring-blue-100 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100";
 
@@ -41,6 +42,7 @@ export default function Projects() {
   const [employeeQuery, setEmployeeQuery] = useState("");
   const [selectedEmployeeIds, setSelectedEmployeeIds] = useState([]);
   const [selectedRole, setSelectedRole] = useState("Contributor");
+  const [selectedPriority, setSelectedPriority] = useState("Medium");
   const [notesInput, setNotesInput] = useState("");
   const [teamDepartment, setTeamDepartment] = useState("all");
   const [teamQuery, setTeamQuery] = useState("");
@@ -52,6 +54,7 @@ export default function Projects() {
 
   useEffect(() => {
     if (selectedProject && selectedProjectId !== selectedProject._id) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setSelectedProjectId(selectedProject._id);
     }
   }, [selectedProject, selectedProjectId]);
@@ -59,6 +62,7 @@ export default function Projects() {
   useEffect(() => {
     let active = true;
     if (!isAdmin) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setLoading(false);
       return () => { active = false; };
     }
@@ -181,6 +185,7 @@ export default function Projects() {
       assignments: selectedEmployeeIds.map((employeeId) => ({
         employee: employeeId,
         role: selectedRole,
+        priority: selectedPriority,
         joiningDate: new Date(),
         deadline: selectedProject.deadline,
         notes: notesInput,
@@ -248,6 +253,8 @@ export default function Projects() {
                 setSelectedEmployeeIds={setSelectedEmployeeIds}
                 selectedRole={selectedRole}
                 setSelectedRole={setSelectedRole}
+                selectedPriority={selectedPriority}
+                setSelectedPriority={setSelectedPriority}
                 notesInput={notesInput}
                 setNotesInput={setNotesInput}
                 onAssign={assignSelected}
@@ -372,6 +379,8 @@ function AssignProjectTab(props) {
     setSelectedEmployeeIds,
     selectedRole,
     setSelectedRole,
+    selectedPriority,
+    setSelectedPriority,
     notesInput,
     setNotesInput,
     onAssign,
@@ -437,9 +446,12 @@ function AssignProjectTab(props) {
           })}
           {!employees.length && <div className="p-5"><EmptyState icon={UserPlus} title="No employees found" /></div>}
         </div>
-        <div className="mt-4 grid gap-3 sm:grid-cols-[180px_1fr]">
+        <div className="mt-4 grid gap-3 sm:grid-cols-[160px_160px_1fr]">
           <select value={selectedRole} onChange={(event) => setSelectedRole(event.target.value)} className={inputClass}>
             {roleOptions.map((role) => <option key={role}>{role}</option>)}
+          </select>
+          <select value={selectedPriority} onChange={(event) => setSelectedPriority(event.target.value)} className={inputClass}>
+            {priorityOptions.map((priority) => <option key={priority}>{priority}</option>)}
           </select>
           <input value={notesInput} onChange={(event) => setNotesInput(event.target.value)} placeholder="Optional notes" className={inputClass} />
         </div>
@@ -460,9 +472,16 @@ function AssignmentRow({ project, assignment, onRemove }) {
         <div className="min-w-0">
           <p className="truncate text-sm font-bold text-slate-950 dark:text-white">{employee.name || "Employee"}</p>
           <p className="truncate text-xs text-slate-500">{employee.employeeId || "EMS"}</p>
+          {assignment.status === "Completed" && (
+            <p className="mt-1 text-xs font-semibold text-emerald-600 dark:text-emerald-300">
+              Completed by {employee.name || "Employee"}{assignment.completedAt ? ` on ${formatDateTime(assignment.completedAt)}` : ""}
+            </p>
+          )}
         </div>
       </div>
       <Badge tone="blue">{assignment.role || "Contributor"}</Badge>
+      <Badge tone={priorityTone(assignment.priority)}>{assignment.priority || "Medium"}</Badge>
+      <Badge tone={assignment.status === "Completed" ? "emerald" : "amber"}>{assignment.status || "Pending"}</Badge>
       <div className="min-w-[150px]"><ProgressBar value={assignment.progress || 0} /></div>
       <button type="button" onClick={() => onRemove(project, employee._id || assignment.employee)} className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/10">
         <X size={16} />
@@ -529,6 +548,7 @@ function TeamRow({ row, onAssign }) {
 function ProjectFormModal({ open, title, onClose, onSubmit }) {
   const [form, setForm] = useState(emptyProjectForm);
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (open) setForm(emptyProjectForm);
   }, [open]);
 
@@ -551,6 +571,7 @@ function EditDrawer({ project, onClose, onSubmit }) {
   const [form, setForm] = useState(emptyProjectForm);
   useEffect(() => {
     if (project) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setForm({
         name: project.name || "",
         description: project.description || "",
@@ -671,6 +692,14 @@ function averageProgress(assignments = []) {
   return assignments.reduce((sum, assignment) => sum + Number(assignment.progress || 0), 0) / assignments.length;
 }
 
+function priorityTone(priority = "") {
+  const normalized = String(priority).toLowerCase();
+  if (normalized === "critical") return "rose";
+  if (normalized === "high") return "amber";
+  if (normalized === "low") return "emerald";
+  return "blue";
+}
+
 function flattenTeam(projects = []) {
   const map = new Map();
   projects.forEach((project) => {
@@ -698,6 +727,17 @@ function initials(name = "Employee") {
 function formatDate(value) {
   if (!value) return "No deadline";
   return new Date(value).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+
+function formatDateTime(value) {
+  if (!value) return "";
+  return new Date(value).toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit"
+  });
 }
 
 function toInputDate(value) {

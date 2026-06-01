@@ -23,6 +23,7 @@ export default function Dashboard() {
 function EmployeeDashboard() {
   const { user } = useAuth();
   const [summary, setSummary] = useState(null);
+  const [payslips, setPayslips] = useState([]);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
 
@@ -30,8 +31,12 @@ function EmployeeDashboard() {
     setLoading(true);
     setMessage("");
     try {
-      const { data } = await api.get("/dashboard/employee-summary");
-      setSummary(data || null);
+      const [summaryRes, payrollRes] = await Promise.all([
+        api.get("/dashboard/employee-summary"),
+        api.get("/payroll/me")
+      ]);
+      setSummary(summaryRes.data || null);
+      setPayslips(payrollRes.data || []);
     } catch (error) {
       setMessage(error.response?.data?.message || "Unable to load employee dashboard.");
     } finally {
@@ -47,6 +52,7 @@ function EmployeeDashboard() {
   const todayAttendance = summary?.todayAttendance;
   const tasks = summary?.tasks || [];
   const holidays = summary?.holidays || [];
+  const latestPayslip = payslips[0];
   const firstName = String(user?.name || summary?.user?.name || "Employee").split(" ")[0];
 
   return (
@@ -76,7 +82,7 @@ function EmployeeDashboard() {
             <EmployeeStat label="Pending Tasks" value={stats.pendingTasks || 0} detail={`${stats.completedTasks || 0} completed`} tone="amber" />
             <EmployeeStat label="Leave Balance" value={`${stats.totalLeavesLeft || 0}d`} detail="Available leave days" tone="blue" />
             <EmployeeStat label="Absent Days" value={stats.absentDays || 0} detail="Current month" tone="rose" />
-            <EmployeeStat label="Holidays" value={stats.holidayCount || 0} detail="This month" />
+            <EmployeeStat label="Payroll" value={currency(latestPayslip?.netSalary)} detail={latestPayslip ? `${payrollMonthName(latestPayslip.month)} ${latestPayslip.year} net salary` : "No payslip generated"} tone="emerald" />
           </div>
         )}
 
@@ -699,6 +705,10 @@ function formatDate(value, options = { month: "short", day: "numeric", year: "nu
 
 function currency(value) {
   return `₹ ${Number(value || 0).toLocaleString("en-IN")}`;
+}
+
+function payrollMonthName(month) {
+  return new Date(2026, Number(month) - 1, 1).toLocaleDateString("en-US", { month: "short" });
 }
 
 function timeAgo(value) {

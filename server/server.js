@@ -6,8 +6,6 @@ import dotenv from "dotenv";
 import path from "path";
 import { fileURLToPath } from "url";
 import connectDB from "./config/db.js";
-import Message from "./models/Message.js";
-import Notification from "./models/Notification.js";
 import { errorHandler, notFound, requireDatabase } from "./middleware/errorMiddleware.js";
 import {
   apiLimiter,
@@ -106,30 +104,8 @@ io.on("connection", (socket) => {
     io.emit("onlineUsers", Array.from(onlineUsers.keys()));
   });
 
-  socket.on("sendMessage", async (data) => {
-    const msg = await Message.create(data);
-    await Notification.create({
-      recipient: data.receiver,
-      sender: data.sender,
-      type: "message",
-      title: "New chat message",
-      message: data.text,
-      link: "/chat"
-    });
-    io.emit("receiveMessage", msg);
-
-    io.emit("notification", {
-      message: `New message from ${data.sender}`
-    });
-  });
-
   socket.on("typing", (data) => {
     socket.broadcast.emit("typing", data);
-  });
-
-  socket.on("messageSeen", async (id) => {
-    await Message.findByIdAndUpdate(id, { seen: true });
-    io.emit("messageSeenUpdate", id);
   });
 
   socket.on("disconnect", () => {

@@ -1,6 +1,7 @@
 import express from "express";
 import {
   assignEmployees,
+  completeOwnAssignment,
   createProject,
   deleteProject,
   getProjects,
@@ -14,6 +15,7 @@ const router = express.Router();
 
 router.use(verifyToken);
 router.get("/", getProjects);
+router.patch("/:id/complete", completeOwnAssignment);
 router.use(isAdmin);
 router.post("/", createProject);
 router.put("/:id", updateProject);
