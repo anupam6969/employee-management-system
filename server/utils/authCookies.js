@@ -1,10 +1,13 @@
 export const accessCookieName = "ems_access_token";
 export const refreshCookieName = "ems_refresh_token";
 
+const isProduction = process.env.NODE_ENV === "production";
+
 const cookieOptions = (maxAge) => ({
   httpOnly: true,
-  secure: process.env.NODE_ENV === "production",
-  sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+  secure: isProduction,
+  sameSite: isProduction ? "none" : "lax",
+  partitioned: isProduction,
   maxAge
 });
 
@@ -27,8 +30,9 @@ export const setRefreshCookie = (res, refreshToken) => {
 export const clearAuthCookies = (res) => {
   const options = {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: process.env.NODE_ENV === "production" ? "none" : "lax"
+    secure: isProduction,
+    sameSite: isProduction ? "none" : "lax",
+    partitioned: isProduction
   };
 
   res.clearCookie(accessCookieName, options);

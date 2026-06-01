@@ -64,6 +64,10 @@ app.use((req, res, next) => {
 
 connectDB();
 
+app.get("/", (req, res) => {
+  res.json({ status: "ok", service: "employee-management-api" });
+});
+
 app.get("/api/health", (req, res) => {
   res.json({ status: "ok", port: PORT });
 });

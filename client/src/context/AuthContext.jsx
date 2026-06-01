@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useDispatch } from "react-redux";
-import api from "../lib/api";
+import api, { sessionExpiredEvent } from "../lib/api";
 import { clearCredentials, setCredentials } from "../store/authSlice";
 
 const AuthContext = createContext(null);
@@ -48,6 +48,11 @@ export function AuthProvider({ children }) {
 
     bootstrap();
   }, [clearAuth, persistAuth]);
+
+  useEffect(() => {
+    window.addEventListener(sessionExpiredEvent, clearAuth);
+    return () => window.removeEventListener(sessionExpiredEvent, clearAuth);
+  }, [clearAuth]);
 
   const login = useCallback(async (payload) => {
     const { data } = await api.post("/auth/login", payload);
