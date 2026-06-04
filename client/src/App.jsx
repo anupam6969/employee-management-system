@@ -29,7 +29,7 @@ function App() {
         <Routes>
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route path="/login" element={<Auth mode="login" />} />
-          <Route path="/register" element={<Auth mode="register" />} />
+          <Route path="/register" element={<Navigate to="/login" replace />} />
           <Route
             path="/dashboard"
             element={

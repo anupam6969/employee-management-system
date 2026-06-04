@@ -1,9 +1,13 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion as Motion } from "framer-motion";
-import { Bell, ChevronDown, LogOut, Menu, MessageSquare, Moon, Search, Settings, Sun, UserRound } from "lucide-react";
+import { Bell, CheckCircle2, ChevronDown, KeyRound, LogOut, Menu, MessageSquare, Moon, Search, Sun, UserRound } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import api from "../lib/api";
 import Avatar from "./ui/Avatar";
+import Button from "./ui/Button";
+import { Input } from "./ui/Form";
+import Modal from "./ui/Modal";
 import { getProfileImageUrl } from "../lib/assetUrl";
 import LanguageSwitcher from "./LanguageSwitcher";
 
@@ -29,6 +33,15 @@ export default function Navbar({ onMenuClick, sidebarCollapsed = false }) {
   const { user, logout } = useAuth();
   const [dark, setDark] = useState(() => localStorage.getItem("ems-theme") === "dark");
   const [profileOpen, setProfileOpen] = useState(false);
+  const [passwordOpen, setPasswordOpen] = useState(false);
+  const [passwordForm, setPasswordForm] = useState({
+    currentPassword: "",
+    newPassword: "",
+    confirmPassword: ""
+  });
+  const [passwordSaving, setPasswordSaving] = useState(false);
+  const [passwordError, setPasswordError] = useState("");
+  const [passwordMessage, setPasswordMessage] = useState("");
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
@@ -40,9 +53,51 @@ export default function Navbar({ onMenuClick, sidebarCollapsed = false }) {
     navigate("/login");
   };
 
+  const openPasswordModal = () => {
+    setProfileOpen(false);
+    setPasswordOpen(true);
+    setPasswordError("");
+    setPasswordMessage("");
+    setPasswordForm({
+      currentPassword: "",
+      newPassword: "",
+      confirmPassword: ""
+    });
+  };
+
+  const closePasswordModal = () => {
+    if (passwordSaving) return;
+    setPasswordOpen(false);
+  };
+
+  const handlePasswordSubmit = async (event) => {
+    event.preventDefault();
+    setPasswordSaving(true);
+    setPasswordError("");
+    setPasswordMessage("");
+    try {
+      const { data } = await api.put("/auth/change-password", passwordForm);
+      setPasswordMessage(data?.message || "Password changed successfully.");
+      setPasswordForm({
+        currentPassword: "",
+        newPassword: "",
+        confirmPassword: ""
+      });
+    } catch (requestError) {
+      setPasswordError(requestError.response?.data?.message || "Unable to change password.");
+    } finally {
+      setPasswordSaving(false);
+    }
+  };
+
+  const updatePasswordForm = (field) => (event) => {
+    setPasswordForm((current) => ({ ...current, [field]: event.target.value }));
+  };
+
   return (
-    <header className={`fixed left-0 right-0 top-0 z-30 border-b border-slate-200 bg-slate-50/90 px-4 py-3 backdrop-blur-xl transition-all duration-300 dark:border-slate-800 dark:bg-slate-950/85 sm:px-6 lg:px-8 ${sidebarCollapsed ? "lg:left-24" : "lg:left-72"}`}>
-      <div className="flex items-center justify-between gap-4">
+    <>
+      <header className={`fixed left-0 right-0 top-0 z-30 border-b border-slate-200 bg-slate-50/90 px-4 py-3 backdrop-blur-xl transition-all duration-300 dark:border-slate-800 dark:bg-slate-950/85 sm:px-6 lg:px-8 ${sidebarCollapsed ? "lg:left-24" : "lg:left-72"}`}>
+        <div className="flex items-center justify-between gap-4">
         <div className="flex min-w-0 items-center gap-3">
           <button type="button" onClick={onMenuClick} className="rounded-2xl p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 lg:hidden" aria-label="Open navigation">
             <Menu size={20} />
@@ -103,9 +158,9 @@ export default function Navbar({ onMenuClick, sidebarCollapsed = false }) {
                   <Link onClick={() => setProfileOpen(false)} to="/profile" className="mt-2 flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white">
                     <UserRound size={16} /> Employee profile
                   </Link>
-                  <Link onClick={() => setProfileOpen(false)} to="/tasks" className="flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white">
-                    <Settings size={16} /> Workspace tools
-                  </Link>
+                  <button type="button" onClick={openPasswordModal} className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white">
+                    <KeyRound size={16} /> Manage password
+                  </button>
                   <button onClick={handleLogout} className="mt-1 flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold text-rose-600 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-500/10">
                     <LogOut size={16} /> Logout
                   </button>
@@ -114,7 +169,35 @@ export default function Navbar({ onMenuClick, sidebarCollapsed = false }) {
             </AnimatePresence>
           </div>
         </div>
-      </div>
-    </header>
+        </div>
+      </header>
+
+      <Modal
+        open={passwordOpen}
+        title="Manage password"
+        description="Change your login password using your current password."
+        onClose={closePasswordModal}
+      >
+        <form onSubmit={handlePasswordSubmit} className="space-y-4">
+          {passwordMessage && (
+            <div className="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300">
+              <CheckCircle2 size={16} /> {passwordMessage}
+            </div>
+          )}
+          {passwordError && (
+            <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300">
+              {passwordError}
+            </div>
+          )}
+          <Input label="Current password" type="password" autoComplete="current-password" value={passwordForm.currentPassword} onChange={updatePasswordForm("currentPassword")} />
+          <Input label="New password" type="password" autoComplete="new-password" hint="Use at least 8 characters." value={passwordForm.newPassword} onChange={updatePasswordForm("newPassword")} />
+          <Input label="Confirm password" type="password" autoComplete="new-password" value={passwordForm.confirmPassword} onChange={updatePasswordForm("confirmPassword")} />
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="outline" disabled={passwordSaving} onClick={closePasswordModal}>Cancel</Button>
+            <Button type="submit" disabled={passwordSaving} icon={KeyRound}>{passwordSaving ? "Saving..." : "Change password"}</Button>
+          </div>
+        </form>
+      </Modal>
+    </>
   );
 }

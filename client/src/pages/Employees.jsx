@@ -78,7 +78,7 @@ const emptyEmployee = {
   skills: "",
   projectsWorkedOn: "",
   projectHistory: "",
-  shiftDetails: "",
+  shiftDetails: "Day Shift - 10:00 to 18:00",
   experience: "",
   performanceSummary: "",
   appreciation: "",
@@ -226,6 +226,8 @@ export default function Employees() {
         await api.put(`/employees/${editingId}`, payload);
         setMessage("Employee updated successfully.");
       } else {
+        delete payload.employeeId;
+        delete payload.password;
         await api.post("/employees", payload);
         setMessage("Employee added successfully.");
       }
@@ -608,33 +610,39 @@ function EmployeeFormModal({ open, form, setForm, step, setStep, editing, saving
   const previous = () => setStep((value) => Math.max(0, value - 1));
 
   return (
-    <Modal open={open} title={editing ? "Edit Employee" : "Add Employee"} description="Complete employee profile metadata across identity, role, address, family, and professional details." onClose={onClose} panelClassName="max-w-5xl p-0">
+    <Modal open={open} title={editing ? "Edit Employee" : "Add Employee"} description={editing ? "Update employee profile metadata across identity, role, address, family, and professional details." : "Employee ID is generated automatically. The first password will be the employee ID."} onClose={onClose} panelClassName={editing ? "max-w-5xl p-0" : "max-w-3xl p-0"}>
       <form onSubmit={onSubmit}>
-        <div className="border-b border-slate-200 px-6 pb-5 dark:border-slate-800">
-          <div className="grid gap-2 sm:grid-cols-5">
-            {formSteps.map((label, index) => (
-              <button key={label} type="button" onClick={() => setStep(index)} className={`rounded-2xl px-3 py-2 text-sm font-semibold transition ${step === index ? "bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300" : "text-slate-500 hover:bg-slate-50 dark:text-slate-400 dark:hover:bg-slate-800"}`}>
-                {index + 1}. {label}
-              </button>
-            ))}
+        {editing && (
+          <div className="border-b border-slate-200 px-6 pb-5 dark:border-slate-800">
+            <div className="grid gap-2 sm:grid-cols-5">
+              {formSteps.map((label, index) => (
+                <button key={label} type="button" onClick={() => setStep(index)} className={`rounded-2xl px-3 py-2 text-sm font-semibold transition ${step === index ? "bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300" : "text-slate-500 hover:bg-slate-50 dark:text-slate-400 dark:hover:bg-slate-800"}`}>
+                  {index + 1}. {label}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
         <div className="p-6">
-          <AnimatePresence mode="wait">
-            <Motion.div key={step} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} className="grid gap-4 md:grid-cols-2">
-              {step === 0 && <IdentityStep form={form} setForm={setForm} editing={editing} />}
-              {step === 1 && <RoleStep form={form} setForm={setForm} />}
-              {step === 2 && <AddressStep form={form} setForm={setForm} />}
-              {step === 3 && <FamilyStep form={form} setForm={setForm} />}
-              {step === 4 && <ProfessionalStep form={form} setForm={setForm} />}
-            </Motion.div>
-          </AnimatePresence>
+          {editing ? (
+            <AnimatePresence mode="wait">
+              <Motion.div key={step} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} className="grid gap-4 md:grid-cols-2">
+                {step === 0 && <IdentityStep form={form} setForm={setForm} editing={editing} />}
+                {step === 1 && <RoleStep form={form} setForm={setForm} />}
+                {step === 2 && <AddressStep form={form} setForm={setForm} />}
+                {step === 3 && <FamilyStep form={form} setForm={setForm} />}
+                {step === 4 && <ProfessionalStep form={form} setForm={setForm} />}
+              </Motion.div>
+            </AnimatePresence>
+          ) : (
+            <CreateEmployeeStep form={form} setForm={setForm} />
+          )}
         </div>
         <div className="sticky bottom-0 flex flex-col gap-3 border-t border-slate-200 bg-white/95 p-4 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-sm text-slate-500 dark:text-slate-400">Step {step + 1} of {formSteps.length}</p>
+          <p className="text-sm text-slate-500 dark:text-slate-400">{editing ? `Step ${step + 1} of ${formSteps.length}` : "Employee ID and password are created automatically."}</p>
           <div className="flex gap-2">
-            <Button type="button" variant="outline" disabled={step === 0 || saving} onClick={previous}>Back</Button>
-            {step < formSteps.length - 1 ? <Button type="button" onClick={next}>Next</Button> : <Button type="submit" disabled={saving} icon={saving ? Clock3 : CheckCircle2}>{saving ? "Saving..." : editing ? "Update Employee" : "Create Employee"}</Button>}
+            {editing && <Button type="button" variant="outline" disabled={step === 0 || saving} onClick={previous}>Back</Button>}
+            {editing && step < formSteps.length - 1 ? <Button type="button" onClick={next}>Next</Button> : <Button type="submit" disabled={saving} icon={saving ? Clock3 : CheckCircle2}>{saving ? "Saving..." : editing ? "Update Employee" : "Create Employee"}</Button>}
           </div>
         </div>
       </form>
@@ -642,14 +650,43 @@ function EmployeeFormModal({ open, form, setForm, step, setStep, editing, saving
   );
 }
 
+function CreateEmployeeStep({ form, setForm }) {
+  return (
+    <div className="grid gap-4 md:grid-cols-2">
+      <div className="md:col-span-2 rounded-2xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm font-medium text-blue-700 dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-300">
+        Employee ID automatically generate hogi. Initial password wahi employee ID rahega.
+      </div>
+      <Input label="Name" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
+      <Input label="Email" type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} />
+      <Input label="Designation" value={form.designation} onChange={(event) => setForm({ ...form, designation: event.target.value })} />
+      <Input label="Department" value={form.department} onChange={(event) => setForm({ ...form, department: event.target.value })} />
+      <Select label="Shift" value={form.shiftDetails} onChange={(event) => setForm({ ...form, shiftDetails: event.target.value })}>
+        <option value="Day Shift - 10:00 to 18:00">Day Shift - 10:00 to 18:00</option>
+        <option value="UK Shift - 13:00 to 22:00">UK Shift - 13:00 to 22:00</option>
+        <option value="US Shift - 20:00 to 05:00">US Shift - 20:00 to 05:00</option>
+      </Select>
+      <Input label="Salary" type="number" value={form.salary} onChange={(event) => setForm({ ...form, salary: event.target.value })} />
+      <Input label="Contact Number" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} />
+      <Input label="Date of Joining" type="date" value={form.dateOfJoining} onChange={(event) => setForm({ ...form, dateOfJoining: event.target.value })} />
+      <Input label="Date of Birth" type="date" value={form.dateOfBirth} onChange={(event) => setForm({ ...form, dateOfBirth: event.target.value })} />
+    </div>
+  );
+}
+
 function IdentityStep({ form, setForm, editing }) {
   return (
     <>
       <Input label="Full Name" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
-      <Input label="Employee ID" required={false} value={form.employeeId} onChange={(event) => setForm({ ...form, employeeId: event.target.value })} />
+      {editing ? (
+        <Input label="Employee ID" required={false} value={form.employeeId} onChange={(event) => setForm({ ...form, employeeId: event.target.value })} />
+      ) : (
+        <div className="rounded-2xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm font-medium text-blue-700 dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-300">
+          Employee ID will be generated automatically. Initial password will match the generated employee ID.
+        </div>
+      )}
       <Input label="Email" type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} />
-      <Input label={editing ? "Password (optional)" : "Password"} type="password" required={!editing} value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} />
-      <Input label="Phone Number" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} />
+      {editing && <Input label="Password (optional)" type="password" required={false} value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} />}
+      <Input label="Contact Number" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} />
       <Select label="Gender" required={false} value={form.gender} onChange={(event) => setForm({ ...form, gender: event.target.value })}>
         <option value="">Select gender</option>
         <option value="Female">Female</option>
@@ -657,7 +694,7 @@ function IdentityStep({ form, setForm, editing }) {
         <option value="Non-binary">Non-binary</option>
         <option value="Prefer not to say">Prefer not to say</option>
       </Select>
-      <Input label="Date of Birth" required={false} type="date" value={form.dateOfBirth} onChange={(event) => setForm({ ...form, dateOfBirth: event.target.value })} />
+      <Input label="Date of Birth" type="date" value={form.dateOfBirth} onChange={(event) => setForm({ ...form, dateOfBirth: event.target.value })} />
       <Input label="Blood Group" required={false} value={form.bloodGroup} onChange={(event) => setForm({ ...form, bloodGroup: event.target.value })} />
     </>
   );
@@ -678,9 +715,9 @@ function RoleStep({ form, setForm }) {
       </Select>
       <Input label="Date of Joining" type="date" value={form.dateOfJoining} onChange={(event) => setForm({ ...form, dateOfJoining: event.target.value })} />
       <Input label="Project ID" required={false} value={form.projectId} onChange={(event) => setForm({ ...form, projectId: event.target.value })} />
-      <Input label="Salary" required={false} type="number" value={form.salary} onChange={(event) => setForm({ ...form, salary: event.target.value })} />
-      <Select label="Shift Details" required={false} value={form.shiftDetails} onChange={(event) => setForm({ ...form, shiftDetails: event.target.value })}>
-        <option value="">Day Shift - 10:00 to 18:00</option>
+      <Input label="Salary" type="number" value={form.salary} onChange={(event) => setForm({ ...form, salary: event.target.value })} />
+      <Select label="Shift" value={form.shiftDetails} onChange={(event) => setForm({ ...form, shiftDetails: event.target.value })}>
+        <option value="Day Shift - 10:00 to 18:00">Day Shift - 10:00 to 18:00</option>
         <option value="UK Shift - 13:00 to 22:00">UK Shift - 13:00 to 22:00</option>
         <option value="US Shift - 20:00 to 05:00">US Shift - 20:00 to 05:00</option>
       </Select>

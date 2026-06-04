@@ -47,7 +47,10 @@ const schema = new mongoose.Schema({
     unique: true,
     sparse: true,
     trim: true,
-    default: () => `EMS-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`
+    default: () => {
+  const year = new Date().getFullYear();
+  return `CM-${year}-${Date.now().toString().slice(-4)}`;
+}
   },
   name: { type: String, required: true, trim: true },
   email: { type: String, unique: true, required: true, trim: true },

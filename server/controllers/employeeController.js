@@ -2,6 +2,25 @@ import User from "../models/User.js";
 import bcrypt from "bcryptjs";
 import { sanitizeEmployeePayload, serializeEmployee } from "../utils/employeeProfile.js";
 
+const EMPLOYEE_ID_PREFIX = "CM";
+
+const generateEmployeeId = async () => {
+  const year = new Date().getFullYear();
+  const prefix = `${EMPLOYEE_ID_PREFIX}-${year}-`;
+  const latestEmployee = await User.findOne({ employeeId: { $regex: `^${prefix}\\d+$` } })
+    .sort({ employeeId: -1 })
+    .select("employeeId");
+  const latestNumber = Number(String(latestEmployee?.employeeId || "").split("-").pop()) || 0;
+
+  for (let nextNumber = latestNumber + 1; nextNumber < latestNumber + 1000; nextNumber += 1) {
+    const employeeId = `${prefix}${String(nextNumber).padStart(4, "0")}`;
+    const exists = await User.exists({ employeeId });
+    if (!exists) return employeeId;
+  }
+
+  return `${prefix}${Date.now().toString().slice(-6)}`;
+};
+
 export const getEmployees = async (req, res) => {
   const role = String(req.query.role || "").trim().toLowerCase();
   const query = ["admin", "employee"].includes(role) ? { role } : {};
@@ -11,10 +30,10 @@ export const getEmployees = async (req, res) => {
 
 export const createEmployee = async (req, res) => {
   const payload = sanitizeEmployeePayload(req.body);
+  const employeeId = await generateEmployeeId();
 
-  if (payload.password) {
-    payload.password = await bcrypt.hash(payload.password, 10);
-  }
+  payload.employeeId = employeeId;
+  payload.password = await bcrypt.hash(employeeId, 10);
 
   const employee = await User.create(payload);
   const safeEmployee = await User.findById(employee._id).select("-password");

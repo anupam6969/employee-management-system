@@ -57,19 +57,40 @@ export const register = async (req, res) => {
 };
 
 export const login = async (req, res) => {
-  if (!req.body.email || !req.body.password) {
-    return res.status(400).json({ message: "Email and password are required" });
+  const identifier = String(req.body.employeeId || req.body.email || "").trim();
+  const requestedRole = String(req.body.role || "").trim().toLowerCase();
+
+  if (!identifier || !req.body.password) {
+    return res.status(400).json({ message: "Employee ID and password are required" });
   }
 
-  const user = await User.findOne({ email: req.body.email });
+  if (requestedRole && !allowedRoles.includes(requestedRole)) {
+    return res.status(400).json({ message: "Invalid login portal" });
+  }
+
+  const user = await User.findOne({
+    $or: [
+      { employeeId: identifier },
+      { employeeId: identifier.toUpperCase() },
+      { email: identifier.toLowerCase() }
+    ]
+  });
 
   if (!user) {
-    return res.status(400).json({ message: "User not found" });
+    return res.status(400).json({ message: "Invalid employee ID or password" });
+  }
+
+  if (requestedRole && normalizeRole(user.role) !== requestedRole) {
+    return res.status(403).json({
+      message: requestedRole === "admin"
+        ? "This ID does not have admin access"
+        : "Please use the admin login option for this ID"
+    });
   }
 
   const match = await bcrypt.compare(req.body.password, user.password);
   if (!match) {
-    return res.status(400).json({ message: "Wrong password" });
+    return res.status(400).json({ message: "Invalid employee ID or password" });
   }
 
   user.lastSeenAt = new Date();
@@ -116,6 +137,41 @@ export const logout = async (req, res) => {
   await User.findByIdAndUpdate(req.user.id, { refreshTokenHash: "" });
   clearAuthCookies(res);
   res.json({ message: "Logged out successfully" });
+};
+
+export const changePassword = async (req, res) => {
+  const currentPassword = String(req.body.currentPassword || "");
+  const newPassword = String(req.body.newPassword || "");
+  const confirmPassword = String(req.body.confirmPassword || "");
+
+  if (!currentPassword || !newPassword || !confirmPassword) {
+    return res.status(400).json({ message: "Current password, new password, and confirm password are required" });
+  }
+
+  if (newPassword.length < 8) {
+    return res.status(400).json({ message: "New password must be at least 8 characters" });
+  }
+
+  if (newPassword !== confirmPassword) {
+    return res.status(400).json({ message: "New password and confirm password do not match" });
+  }
+
+  const user = await User.findById(req.user.id).select("password");
+
+  if (!user) {
+    return res.status(404).json({ message: "User not found" });
+  }
+
+  const matches = await bcrypt.compare(currentPassword, user.password);
+
+  if (!matches) {
+    return res.status(400).json({ message: "Current password is incorrect" });
+  }
+
+  user.password = await bcrypt.hash(newPassword, 10);
+  await user.save();
+
+  res.json({ message: "Password changed successfully" });
 };
 
 export const getCurrentUser = async (req, res) => {

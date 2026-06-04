@@ -1,32 +1,27 @@
 import { useState } from "react";
-import { Link, Navigate, useNavigate } from "react-router-dom";
-import { Building2, CheckCircle2, Fingerprint, ShieldCheck } from "lucide-react";
+import { Navigate, useNavigate } from "react-router-dom";
+import { ArrowLeft, Building2, CheckCircle2, ShieldCheck, UserRound } from "lucide-react";
 import { motion as Motion } from "framer-motion";
-import { startAuthentication } from "@simplewebauthn/browser";
 import { useAuth } from "../context/AuthContext";
-import api from "../lib/api";
 import Button from "../components/ui/Button";
 import Card from "../components/ui/Card";
-import { Input, Select } from "../components/ui/Form";
+import { Input } from "../components/ui/Form";
 
 const initialForm = {
-  name: "",
-  email: "",
-  password: "",
-  department: "",
-  role: "employee"
+  employeeId: "",
+  password: ""
 };
 
 export default function Auth({ mode = "login" }) {
   const navigate = useNavigate();
-  const { user, login, register, biometricLogin } = useAuth();
+  const { user, login } = useAuth();
   const [form, setForm] = useState(initialForm);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [loginRole, setLoginRole] = useState("");
 
   if (user) return <Navigate to="/dashboard" replace />;
-
-  const isRegister = mode === "register";
+  if (mode !== "login") return <Navigate to="/login" replace />;
 
   const handleChange = (event) => {
     setForm((current) => ({ ...current, [event.target.name]: event.target.value }));
@@ -38,11 +33,7 @@ export default function Auth({ mode = "login" }) {
     setSubmitting(true);
 
     try {
-      if (isRegister) {
-        await register(form);
-      } else {
-        await login({ email: form.email, password: form.password });
-      }
+      await login({ employeeId: form.employeeId, password: form.password, role: loginRole });
       navigate("/dashboard");
     } catch (err) {
       const serverData = err.response?.data;
@@ -54,21 +45,18 @@ export default function Auth({ mode = "login" }) {
     }
   };
 
-  const handleBiometricLogin = async () => {
+  const chooseLoginRole = (role) => {
+    setLoginRole(role);
     setError("");
-    setSubmitting(true);
-
-    try {
-      const { data: options } = await api.post("/biometric/webauthn/login/options", { email: form.email });
-      const response = await startAuthentication({ optionsJSON: options });
-      await biometricLogin({ email: form.email, response });
-      navigate("/dashboard");
-    } catch (err) {
-      setError(err.response?.data?.message || "Biometric login could not be completed.");
-    } finally {
-      setSubmitting(false);
-    }
+    setForm((current) => ({ ...current, employeeId: "", password: "" }));
   };
+
+  const resetLoginRole = () => {
+    setLoginRole("");
+    setError("");
+  };
+
+  const roleLabel = loginRole === "admin" ? "Admin" : "Employee";
 
   return (
     <div className="min-h-screen bg-slate-50 px-4 py-10 text-slate-950 dark:bg-slate-950 dark:text-white">
@@ -93,62 +81,82 @@ export default function Auth({ mode = "login" }) {
         </Motion.section>
 
         <Card className="p-8">
+          {!loginRole ? (
+            <div>
+              <div className="flex items-center gap-3">
+                <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300">
+                  <ShieldCheck size={20} aria-hidden="true" />
+                </span>
+                <div>
+                  <p className="text-sm font-semibold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400">Welcome back</p>
+                  <h2 className="text-2xl font-semibold tracking-tight text-slate-950 dark:text-white">Choose your login portal</h2>
+                </div>
+              </div>
+
+              <p className="mt-5 text-sm leading-6 text-slate-600 dark:text-slate-400">
+                Select the workspace that matches your account access.
+              </p>
+
+              <div className="mt-6 grid gap-4 sm:grid-cols-2">
+                <PortalOption
+                  icon={UserRound}
+                  title="Employee Login"
+                  detail="Access attendance, leave, tasks, payroll, chat, and meetings."
+                  onClick={() => chooseLoginRole("employee")}
+                />
+                <PortalOption
+                  icon={ShieldCheck}
+                  title="Admin Login"
+                  detail="Manage employees, attendance, projects, payroll, and operations."
+                  onClick={() => chooseLoginRole("admin")}
+                />
+              </div>
+            </div>
+          ) : (
           <form onSubmit={handleSubmit}>
             <div className="flex items-center gap-3">
               <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300">
                 <ShieldCheck size={20} aria-hidden="true" />
               </span>
               <div>
-                <p className="text-sm font-semibold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400">{isRegister ? "Create account" : "Welcome back"}</p>
-                <h2 className="text-2xl font-semibold tracking-tight text-slate-950 dark:text-white">{isRegister ? "Register your profile" : "Sign in to EMS"}</h2>
+                <p className="text-sm font-semibold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400">Welcome back</p>
+                <h2 className="text-2xl font-semibold tracking-tight text-slate-950 dark:text-white">{roleLabel} Login</h2>
               </div>
             </div>
 
-            <div className="mt-8 space-y-4">
-              {isRegister && (
-                <>
-                  <Input label="Full name" name="name" value={form.name} onChange={handleChange} />
-                  <Input label="Department" name="department" value={form.department} onChange={handleChange} />
-                  <Select label="Role" name="role" value={form.role} onChange={handleChange}>
-                    <option value="employee">Employee</option>
-                    <option value="admin">Admin</option>
-                  </Select>
-                </>
-              )}
+            <button type="button" onClick={resetLoginRole} className="mt-6 inline-flex items-center gap-2 text-sm font-semibold text-blue-600 transition hover:text-blue-700 dark:text-blue-400">
+              <ArrowLeft size={16} />
+              Change login type
+            </button>
 
-              <Input label="Email" name="email" type="email" value={form.email} onChange={handleChange} />
-              <Input label="Password" name="password" type="password" value={form.password} onChange={handleChange} />
+            <div className="mt-8 space-y-4">
+              <Input label={`${roleLabel} ID`} name="employeeId" value={form.employeeId} onChange={handleChange} placeholder="Enter your Id" />
+              <Input label="Password" name="password" type="password" value={form.password} onChange={handleChange} placeholder="Enter your password" />
             </div>
 
             {error && <div className="mt-4 rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-600 dark:bg-red-500/10 dark:text-red-300">{error}</div>}
 
             <Button type="submit" disabled={submitting} className="mt-6 w-full">
-              {submitting ? "Please wait..." : isRegister ? "Create account" : "Login"}
+              {submitting ? "Please wait..." : "Login"}
             </Button>
-
-            {!isRegister && (
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={submitting || !form.email}
-                onClick={handleBiometricLogin}
-                icon={Fingerprint}
-                className="mt-3 w-full"
-              >
-                Login with device biometrics
-              </Button>
-            )}
-
-            <p className="mt-6 text-sm text-slate-600 dark:text-slate-400">
-              {isRegister ? "Already have an account?" : "Need an account?"}{" "}
-              <Link to={isRegister ? "/login" : "/register"} className="font-semibold text-blue-600 dark:text-blue-400">
-                {isRegister ? "Login" : "Register"}
-              </Link>
-            </p>
           </form>
+          )}
         </Card>
       </div>
     </div>
+  );
+}
+
+function PortalOption({ icon, title, detail, onClick }) {
+  const Icon = icon;
+  return (
+    <button type="button" onClick={onClick} className="rounded-2xl border border-slate-200 bg-white p-5 text-left transition hover:border-blue-300 hover:bg-blue-50/70 hover:shadow-soft dark:border-slate-800 dark:bg-slate-900 dark:hover:border-blue-500/50 dark:hover:bg-blue-500/10">
+      <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300">
+        <Icon size={20} aria-hidden="true" />
+      </span>
+      <span className="mt-4 block font-semibold text-slate-950 dark:text-white">{title}</span>
+      <span className="mt-2 block text-sm leading-5 text-slate-500 dark:text-slate-400">{detail}</span>
+    </button>
   );
 }
 

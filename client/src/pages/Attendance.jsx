@@ -93,6 +93,7 @@ export default function Attendance() {
   const [departmentFilter, setDepartmentFilter] = useState("all");
   const [shiftFilter, setShiftFilter] = useState("all");
   const [dateFilter, setDateFilter] = useState("");
+  const [employeeMonthFilter, setEmployeeMonthFilter] = useState(() => getMonthKey(new Date()));
   const [selectedDate, setSelectedDate] = useState(() => normalizeDate(new Date()).toDateString());
   const [manualUserId, setManualUserId] = useState("");
   const [approvedCorrections, setApprovedCorrections] = useState(() => new Set());
@@ -263,6 +264,18 @@ export default function Attendance() {
         shiftTiming: formatShiftTiming(employee.shiftDetails)
       }));
   }, [employees, employeesOnLeave, liveLeaveEmployeeIds, todayRecords]);
+  const employeeMonthOptions = useMemo(() => buildMonthOptions(currentUserRecords), [currentUserRecords]);
+  const employeeMonthlyRecords = useMemo(() => {
+    return currentUserRecords.filter((record) => getMonthKey(getRecordDate(record)) === employeeMonthFilter);
+  }, [currentUserRecords, employeeMonthFilter]);
+  const employeeMonthlyStats = useMemo(() => {
+    return employeeMonthlyRecords.reduce((stats, record) => {
+      const status = String(record.status || "").toLowerCase();
+      if (status.includes("absent")) stats.absent += 1;
+      else if (record.checkIn) stats.attendance += 1;
+      return stats;
+    }, { attendance: 0, absent: 0 });
+  }, [employeeMonthlyRecords]);
 
   const markAttendance = async (action, userId) => {
     setSubmitting(true);
@@ -436,13 +449,23 @@ export default function Attendance() {
               />
 
               <Motion.section variants={itemMotion}>
+                <EmployeeMonthlySummary
+                  month={employeeMonthFilter}
+                  months={employeeMonthOptions}
+                  onMonthChange={setEmployeeMonthFilter}
+                  attendanceCount={employeeMonthlyStats.attendance}
+                  absentCount={employeeMonthlyStats.absent}
+                />
+              </Motion.section>
+
+              <Motion.section variants={itemMotion}>
                 <Card className="p-5 sm:p-6">
                   <SectionHeader
                     eyebrow="History"
                     title="My Attendance History"
-                    actions={<Badge tone="blue">{history.length} records</Badge>}
+                    actions={<Badge tone="blue">{employeeMonthlyRecords.length} records</Badge>}
                   />
-                  <AttendanceTable rows={history} employeeMap={employeeMap} user={user} isAdmin={false} />
+                  <AttendanceTable rows={employeeMonthlyRecords} employeeMap={employeeMap} user={user} isAdmin={false} />
                 </Card>
               </Motion.section>
             </>
@@ -1577,6 +1600,20 @@ function formatMonthPeriod(period = "") {
   return new Date(year, month - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" });
 }
 
+function getMonthKey(value) {
+  const date = value ? new Date(value) : new Date();
+  if (Number.isNaN(date.getTime())) return getMonthKey(new Date());
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function buildMonthOptions(records = []) {
+  const months = new Set([getMonthKey(new Date())]);
+  records.forEach((record) => months.add(getMonthKey(getRecordDate(record))));
+  return Array.from(months)
+    .sort((a, b) => b.localeCompare(a))
+    .map((value) => ({ value, label: formatMonthPeriod(value) }));
+}
+
 function AdminSummaryTile({ icon, label, value, tone }) {
   const IconComponent = icon;
   const colors = {
@@ -1593,6 +1630,35 @@ function AdminSummaryTile({ icon, label, value, tone }) {
       </span>
       <p className="mt-4 text-2xl font-bold text-slate-950 dark:text-white">{value}</p>
       <p className="mt-1 text-sm font-semibold text-slate-500 dark:text-slate-400">{label}</p>
+    </Card>
+  );
+}
+
+function EmployeeMonthlySummary({ month, months, onMonthChange, attendanceCount, absentCount }) {
+  return (
+    <Card className="p-5 sm:p-6">
+      <SectionHeader
+        eyebrow="Monthly overview"
+        title="Attendance Summary"
+        description="Choose a month to review your attendance and absent-day totals."
+        actions={(
+          <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300">
+            <CalendarDays size={16} className="text-blue-600 dark:text-blue-300" />
+            <select
+              value={month}
+              onChange={(event) => onMonthChange(event.target.value)}
+              className="bg-transparent outline-none"
+              aria-label="Select attendance month"
+            >
+              {months.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </select>
+          </label>
+        )}
+      />
+      <div className="mt-5 grid gap-4 sm:grid-cols-2">
+        <AdminSummaryTile icon={UserCheck} label="Total Attendance" value={attendanceCount} tone="emerald" />
+        <AdminSummaryTile icon={UserMinus} label="Total Absent" value={absentCount} tone="rose" />
+      </div>
     </Card>
   );
 }
