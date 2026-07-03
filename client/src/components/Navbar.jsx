@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion as Motion } from "framer-motion";
-import { Bell, CheckCircle2, ChevronDown, KeyRound, LogOut, Menu, MessageSquare, Moon, Search, Sun, UserRound } from "lucide-react";
+import { Bell, ChevronDown, KeyRound, LogOut, Menu, MessageSquare, Moon, Search, Sun, UserRound } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import api from "../lib/api";
 import Avatar from "./ui/Avatar";
@@ -10,6 +10,7 @@ import { Input } from "./ui/Form";
 import Modal from "./ui/Modal";
 import { getProfileImageUrl } from "../lib/assetUrl";
 import LanguageSwitcher from "./LanguageSwitcher";
+import { notify } from "../lib/notify";
 
 const titles = {
   "/dashboard": "Dashboard",
@@ -40,8 +41,6 @@ export default function Navbar({ onMenuClick, sidebarCollapsed = false }) {
     confirmPassword: ""
   });
   const [passwordSaving, setPasswordSaving] = useState(false);
-  const [passwordError, setPasswordError] = useState("");
-  const [passwordMessage, setPasswordMessage] = useState("");
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
@@ -56,8 +55,6 @@ export default function Navbar({ onMenuClick, sidebarCollapsed = false }) {
   const openPasswordModal = () => {
     setProfileOpen(false);
     setPasswordOpen(true);
-    setPasswordError("");
-    setPasswordMessage("");
     setPasswordForm({
       currentPassword: "",
       newPassword: "",
@@ -73,18 +70,16 @@ export default function Navbar({ onMenuClick, sidebarCollapsed = false }) {
   const handlePasswordSubmit = async (event) => {
     event.preventDefault();
     setPasswordSaving(true);
-    setPasswordError("");
-    setPasswordMessage("");
     try {
       const { data } = await api.put("/auth/change-password", passwordForm);
-      setPasswordMessage(data?.message || "Password changed successfully.");
+      notify.success(data?.message || "Password changed successfully.");
       setPasswordForm({
         currentPassword: "",
         newPassword: "",
         confirmPassword: ""
       });
-    } catch (requestError) {
-      setPasswordError(requestError.response?.data?.message || "Unable to change password.");
+    } catch {
+      // API errors are surfaced by the global notification interceptor.
     } finally {
       setPasswordSaving(false);
     }
@@ -179,16 +174,6 @@ export default function Navbar({ onMenuClick, sidebarCollapsed = false }) {
         onClose={closePasswordModal}
       >
         <form onSubmit={handlePasswordSubmit} className="space-y-4">
-          {passwordMessage && (
-            <div className="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300">
-              <CheckCircle2 size={16} /> {passwordMessage}
-            </div>
-          )}
-          {passwordError && (
-            <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300">
-              {passwordError}
-            </div>
-          )}
           <Input label="Current password" type="password" autoComplete="current-password" value={passwordForm.currentPassword} onChange={updatePasswordForm("currentPassword")} />
           <Input label="New password" type="password" autoComplete="new-password" hint="Use at least 8 characters." value={passwordForm.newPassword} onChange={updatePasswordForm("newPassword")} />
           <Input label="Confirm password" type="password" autoComplete="new-password" value={passwordForm.confirmPassword} onChange={updatePasswordForm("confirmPassword")} />

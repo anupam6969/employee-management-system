@@ -10,6 +10,7 @@ import Card, { SectionHeader } from "../components/ui/Card";
 import EmptyState from "../components/ui/EmptyState";
 import Modal from "../components/ui/Modal";
 import Skeleton from "../components/ui/Skeleton";
+import { confirmAction, notify } from "../lib/notify";
 
 const tabs = ["All Projects", "Assign Project", "Team Overview"];
 const statuses = ["All", "Active", "Completed", "On Hold"];
@@ -32,7 +33,6 @@ export default function Projects() {
   const [projects, setProjects] = useState([]);
   const [employees, setEmployees] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [message, setMessage] = useState("");
   const [projectQuery, setProjectQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [newModalOpen, setNewModalOpen] = useState(false);
@@ -75,7 +75,7 @@ export default function Projects() {
         setEmployees(employeeRes.data || []);
         setSelectedProjectId((current) => current || nextProjects[0]?._id || "");
       })
-      .catch((error) => setMessage(error.response?.data?.message || "Unable to load projects."))
+      .catch(() => {})
       .finally(() => active && setLoading(false));
 
     return () => {
@@ -155,28 +155,29 @@ export default function Projects() {
     setProjects((current) => prependProject(current, data));
     setSelectedProjectId(data?._id || "");
     setNewModalOpen(false);
-    setMessage("Project created successfully.");
+    notify.success("Project created successfully.");
   };
 
   const updateProject = async (project, payload) => {
     const { data } = await api.put(`/projects/${project._id}`, payload);
     setProjects((current) => upsertProject(current, data));
     setEditProject(null);
-    setMessage("Project updated successfully.");
+    notify.success("Project updated successfully.");
   };
 
   const deleteProject = async (project) => {
-    if (!window.confirm(`Delete ${project.name}?`)) return;
+    const confirmed = await confirmAction({ title: "Delete project?", description: `${project.name} and its assignments will be removed.`, confirmLabel: "Delete project" });
+    if (!confirmed) return;
     await api.delete(`/projects/${project._id}`);
     setProjects((current) => current.filter((item) => item._id !== project._id));
     setSelectedProjectId((current) => current === project._id ? "" : current);
-    setMessage("Project deleted.");
+    notify.success("Project deleted successfully.");
   };
 
   const removeAssignment = async (project, employeeId) => {
     const { data } = await api.delete(`/projects/${project._id}/employees/${employeeId}`);
     setProjects((current) => upsertProject(current, data));
-    setMessage("Employee removed from project.");
+    notify.success("Employee removed from project.");
   };
 
   const assignSelected = async () => {
@@ -197,7 +198,7 @@ export default function Projects() {
     setSelectedProjectId(data._id);
     setSelectedEmployeeIds([]);
     setNotesInput("");
-    setMessage(`${payload.assignments.length} employees assigned to ${data.name}`);
+    notify.success(`${payload.assignments.length} employees assigned to ${data.name}.`);
   };
 
   const switchToAssignWithEmployee = (employeeId) => {
@@ -221,7 +222,6 @@ export default function Projects() {
     <Layout>
       <main className="mx-auto max-w-[1600px] space-y-5">
         <PageHeader onNew={() => setNewModalOpen(true)} />
-        {message && <div className="rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-semibold text-blue-700 dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-300">{message}</div>}
         <TabBar activeTab={activeTab} setActiveTab={setActiveTab} />
         {loading ? <LoadingGrid /> : (
           <>

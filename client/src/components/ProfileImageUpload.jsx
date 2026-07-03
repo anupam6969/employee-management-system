@@ -2,30 +2,27 @@ import { useState, useRef } from "react";
 import { useAuth } from "../context/AuthContext";
 import api from "../lib/api";
 import { getProfileImageUrl } from "../lib/assetUrl";
+import { confirmAction, notify } from "../lib/notify";
 
 export default function ProfileImageUpload() {
   const { user, setUser } = useAuth();
   const [uploading, setUploading] = useState(false);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
   const fileInputRef = useRef(null);
 
   const handleFileSelect = async (e) => {
     try {
-      setError("");
-      setSuccess("");
       const file = e.target.files?.[0];
 
       if (!file) return;
 
       // Validate file
       if (!file.type.startsWith("image/")) {
-        setError("Please select an image file");
+        notify.warning("Please select an image file");
         return;
       }
 
       if (file.size > 5 * 1024 * 1024) {
-        setError("Image must be less than 5MB");
+        notify.warning("Image must be less than 5MB");
         return;
       }
 
@@ -37,7 +34,7 @@ export default function ProfileImageUpload() {
         headers: { "Content-Type": "multipart/form-data" }
       });
 
-      setSuccess("Profile image updated successfully!");
+      notify.success("Avatar uploaded successfully.");
       if (fileInputRef.current) {
         fileInputRef.current.value = "";
       }
@@ -47,10 +44,8 @@ export default function ProfileImageUpload() {
         setUser({ ...user, profileImage: data.profileImage });
       }
 
-      // Clear success message after 3 seconds
-      setTimeout(() => setSuccess(""), 3000);
-    } catch (err) {
-      setError(err.response?.data?.message || "Failed to upload image");
+    } catch {
+      // API errors are surfaced by the global notification interceptor.
     } finally {
       setUploading(false);
     }
@@ -58,21 +53,18 @@ export default function ProfileImageUpload() {
 
   const handleDelete = async () => {
     try {
-      if (!window.confirm("Are you sure you want to delete your profile image?")) {
-        return;
-      }
+      const confirmed = await confirmAction({ title: "Delete profile image?", description: "Your current avatar will be permanently removed.", confirmLabel: "Delete image" });
+      if (!confirmed) return;
 
-      setError("");
       const { data } = await api.delete("/profile/image");
 
-      setSuccess(data.message);
+      notify.success(data.message || "Profile image deleted.");
       if (setUser && user) {
         setUser({ ...user, profileImage: null });
       }
 
-      setTimeout(() => setSuccess(""), 3000);
-    } catch (err) {
-      setError(err.response?.data?.message || "Failed to delete image");
+    } catch {
+      // API errors are surfaced by the global notification interceptor.
     }
   };
 
@@ -124,17 +116,6 @@ export default function ProfileImageUpload() {
         className="hidden"
       />
 
-      {error && (
-        <div className="p-3 bg-red-50 text-red-600 rounded-lg text-sm">
-          {error}
-        </div>
-      )}
-
-      {success && (
-        <div className="p-3 bg-green-50 text-green-600 rounded-lg text-sm">
-          {success}
-        </div>
-      )}
     </div>
   );
 }

@@ -11,8 +11,9 @@ import Card, { SectionHeader } from "../components/ui/Card";
 import EmptyState from "../components/ui/EmptyState";
 import Modal from "../components/ui/Modal";
 import Skeleton from "../components/ui/Skeleton";
+import { confirmAction, notify } from "../lib/notify";
 
-const leaveTypes = ["Sick", "Casual", "Earned", "Unpaid"];
+const leaveTypes = ["Casual", "Medical", "Emergency"];
 const requestStatuses = ["all", "pending", "approved", "rejected"];
 const inputClass = "h-11 w-full rounded-2xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 outline-none transition focus:border-blue-300 focus:ring-2 focus:ring-blue-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100";
 
@@ -25,7 +26,6 @@ export default function LeaveManagement() {
   const [requests, setRequests] = useState([]);
   const [holidays, setHolidays] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [notice, setNotice] = useState("");
   const [overviewFilters] = useState({ department: "all", type: "all", from: "", to: "" });
   const [requestFilters, setRequestFilters] = useState({ status: "all", department: "all", type: "all", from: "", to: "" });
   const [rejectingId, setRejectingId] = useState("");
@@ -34,6 +34,7 @@ export default function LeaveManagement() {
   const [calendarDate, setCalendarDate] = useState(() => new Date());
   const [holidayModalOpen, setHolidayModalOpen] = useState(false);
   const [holidayForm, setHolidayForm] = useState({ date: "", name: "", type: "Regional" });
+  const [savingHoliday, setSavingHoliday] = useState(false);
 
   const year = calendarDate.getFullYear();
 
@@ -70,8 +71,8 @@ export default function LeaveManagement() {
       setLeaves(leaveRes.data || []);
       setRequests(requestRes.data || []);
       setHolidays(holidayRes.data || []);
-    }).catch((error) => {
-      if (active) setNotice(error.response?.data?.message || "Unable to load leave management data.");
+    }).catch(() => {
+      // API errors are surfaced by the global notification interceptor.
     }).finally(() => {
       if (active) setLoading(false);
     });
@@ -96,8 +97,11 @@ export default function LeaveManagement() {
   const holidayList = useMemo(() => buildHolidayList(calendarDate, holidays), [calendarDate, holidays]);
 
   const updateRequest = async (leave, status, reason = "") => {
+    if (status === "rejected") {
+      const confirmed = await confirmAction({ title: "Reject leave request?", description: "The employee will see this request as rejected.", confirmLabel: "Reject leave" });
+      if (!confirmed) return;
+    }
     setUpdatingId(`${leave._id}-${status}`);
-    setNotice("");
     try {
       await api.patch(`/leaves/requests/${leave._id}`, {
         status,
@@ -108,9 +112,9 @@ export default function LeaveManagement() {
       setRejectingId("");
       setRejectionReason("");
       await Promise.all([loadLeaves(), loadRequests()]);
-      setNotice(status === "approved" ? "Leave request approved." : "Leave request rejected.");
-    } catch (error) {
-      setNotice(error.response?.data?.message || "Unable to update leave request.");
+      notify[status === "approved" ? "success" : "warning"](status === "approved" ? "Leave request approved." : "Leave request rejected.");
+    } catch {
+      // API errors are surfaced by the global notification interceptor.
     } finally {
       setUpdatingId("");
     }
@@ -118,23 +122,32 @@ export default function LeaveManagement() {
 
   const addHoliday = async (event) => {
     event.preventDefault();
-    await api.post("/holidays", holidayForm);
-    setHolidayForm({ date: "", name: "", type: "Regional" });
-    setHolidayModalOpen(false);
-    await loadHolidays();
+    setSavingHoliday(true);
+    try {
+      const { data } = await api.post("/holidays", holidayForm);
+      setHolidays((current) => [...current.filter((holiday) => holiday._id !== data?._id), data].sort((a, b) => new Date(a.date) - new Date(b.date)));
+      setHolidayForm({ date: "", name: "", type: "Regional" });
+      setHolidayModalOpen(false);
+      await loadHolidays();
+      notify.success("Holiday added successfully.");
+    } catch {
+      // API errors are surfaced by the global notification interceptor.
+    } finally {
+      setSavingHoliday(false);
+    }
   };
 
   const deleteHoliday = async (holiday) => {
-    if (!window.confirm(`Delete ${holiday.name}?`)) return;
+    const confirmed = await confirmAction({ title: "Delete holiday?", description: `${holiday.name} will be permanently removed.`, confirmLabel: "Delete holiday" });
+    if (!confirmed) return;
     await api.delete(`/holidays/${holiday._id}`);
     await loadHolidays();
+    notify.success("Holiday deleted successfully.");
   };
 
   return (
     <Layout>
       <main className="mx-auto max-w-[1600px] space-y-5">
-        {notice && <div className="rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-semibold text-blue-700 dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-300">{notice}</div>}
-
         <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap gap-2">
           <TabButton active={tab === "overview"} onClick={() => changeTab("overview")}>Overview</TabButton>
@@ -188,7 +201,7 @@ export default function LeaveManagement() {
           </Field>
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setHolidayModalOpen(false)}>Cancel</Button>
-            <Button type="submit">Add Holiday</Button>
+            <Button type="submit" disabled={savingHoliday}>{savingHoliday ? "Adding..." : "Add Holiday"}</Button>
           </div>
         </form>
       </Modal>
@@ -368,7 +381,7 @@ function HolidayCalendar({ month, setMonth, days, holidays, onAdd, onDelete }) {
               {holidays.map((holiday) => (
                 <tr key={holiday._id || `${holiday.date}-${holiday.name}`} className="border-t border-slate-100 dark:border-slate-800">
                   <td className="px-3 py-3">{shortDate(holiday.date)}</td>
-                  <td className="px-3 py-3">{new Date(holiday.date).toLocaleDateString(undefined, { weekday: "long" })}</td>
+                  <td className="px-3 py-3">{parseHolidayDisplayDate(holiday.date).toLocaleDateString(undefined, { weekday: "long" })}</td>
                   <td className="px-3 py-3 font-semibold text-slate-800 dark:text-slate-100">{holiday.name}</td>
                   <td className="px-3 py-3"><HolidayTypeBadge type={holiday.type} /></td>
                   <td className="px-3 py-3 text-right">{canDeleteHoliday(holiday) && <button type="button" title="Delete holiday" onClick={() => onDelete(holiday)} className="rounded-lg p-2 text-rose-600 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-500/10"><Trash2 size={16} /></button>}</td>
@@ -501,19 +514,10 @@ function buildMonthCalendar(monthDate, holidays) {
 }
 
 function buildHolidayList(monthDate, holidays) {
-  const rows = [...holidays];
-  const start = new Date(monthDate.getFullYear(), monthDate.getMonth(), 1);
-  const end = new Date(monthDate.getFullYear(), monthDate.getMonth() + 1, 0);
-  const cursor = new Date(start);
-  while (cursor <= end) {
-    if (cursor.getDay() === 0 || cursor.getDay() === 6) {
-      rows.push({ _id: `weekend-${dateKey(cursor)}`, date: new Date(cursor), name: "Weekend", type: "Weekend", isWeekend: true });
-    }
-    cursor.setDate(cursor.getDate() + 1);
-  }
-  return rows
-    .filter((holiday) => new Date(holiday.date).getMonth() === monthDate.getMonth())
-    .sort((a, b) => new Date(a.date) - new Date(b.date));
+  return holidays
+    .filter((holiday) => !holiday.isWeekend && String(holiday.type || "").toLowerCase() !== "weekend")
+    .filter((holiday) => parseHolidayDisplayDate(holiday.date).getMonth() === monthDate.getMonth())
+    .sort((a, b) => dateKey(a.date).localeCompare(dateKey(b.date)));
 }
 
 function canDeleteHoliday(holiday) {
@@ -579,12 +583,23 @@ function normalizeDate(value) {
 }
 
 function dateKey(value) {
-  return new Date(value).toISOString().slice(0, 10);
+  if (typeof value === "string") {
+    const match = value.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (match) return `${match[1]}-${match[2]}-${match[3]}`;
+  }
+
+  const date = new Date(value);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function parseHolidayDisplayDate(value) {
+  const [year, month, day] = dateKey(value).split("-").map(Number);
+  return new Date(year, month - 1, day);
 }
 
 function shortDate(value) {
   if (!value) return "--";
-  return new Date(value).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return parseHolidayDisplayDate(value).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
 function initials(name = "Employee") {

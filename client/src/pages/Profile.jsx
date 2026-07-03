@@ -53,6 +53,7 @@ import { getProfileImageUrl } from "../lib/assetUrl";
 import Badge from "../components/ui/Badge";
 import Button from "../components/ui/Button";
 import Card, { SectionHeader } from "../components/ui/Card";
+import { confirmAction, notify } from "../lib/notify";
 import EmptyState from "../components/ui/EmptyState";
 import Modal from "../components/ui/Modal";
 import Skeleton from "../components/ui/Skeleton";
@@ -108,8 +109,6 @@ export default function Profile() {
   const [loading, setLoading] = useState(true);
   const [editOpen, setEditOpen] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
   const [documents, setDocuments] = useState([]);
   const [documentsLoading, setDocumentsLoading] = useState(true);
   const [documentForm, setDocumentForm] = useState(initialDocumentForm);
@@ -161,8 +160,8 @@ export default function Profile() {
         params: isAdmin ? { employeeId: profileId } : {}
       });
       setDocuments(data || []);
-    } catch (requestError) {
-      setError(requestError.response?.data?.message || "Unable to load documents.");
+    } catch {
+      // API errors are surfaced by the global notification interceptor.
     } finally {
       setDocumentsLoading(false);
     }
@@ -178,9 +177,8 @@ export default function Profile() {
       if (!active) return;
       setDocuments(data || []);
       setDocumentsLoading(false);
-    }).catch((requestError) => {
+    }).catch(() => {
       if (!active) return;
-      setError(requestError.response?.data?.message || "Unable to load documents.");
       setDocumentsLoading(false);
     });
 
@@ -191,21 +189,19 @@ export default function Profile() {
 
   const handleProfileUpdate = useCallback(async (payload) => {
     if (!profileId) {
-      setError("Profile data is not ready yet. Please try again.");
+      notify.warning("Profile data is not ready yet. Please try again.");
       return;
     }
 
     setSaving(true);
-    setError("");
-    setMessage("");
     try {
       const { data } = await api.put(`/employees/${profileId}`, payload);
       setProfile(data);
       setUser(data);
       setEditOpen(false);
-      setMessage("Profile updated successfully.");
-    } catch (requestError) {
-      setError(requestError.response?.data?.message || "Unable to update profile.");
+      notify.success("Profile updated successfully.");
+    } catch {
+      // API errors are surfaced by the global notification interceptor.
     } finally {
       setSaving(false);
     }
@@ -228,8 +224,6 @@ export default function Profile() {
 
     setDocumentSubmitting(true);
     setUploadProgress(0);
-    setError("");
-    setMessage("");
 
     try {
       const payload = new FormData();
@@ -250,10 +244,10 @@ export default function Profile() {
       });
 
       setDocumentForm(initialDocumentForm);
-      setMessage("Document uploaded successfully.");
+      notify.success("Document uploaded successfully.");
       await loadDocuments();
-    } catch (requestError) {
-      setError(requestError.response?.data?.message || "Unable to upload document.");
+    } catch {
+      // API errors are surfaced by the global notification interceptor.
     } finally {
       setDocumentSubmitting(false);
       setUploadProgress(0);
@@ -261,17 +255,17 @@ export default function Profile() {
   }, [documentForm, isAdmin, loadDocuments, profileId]);
 
   const handleDocumentDelete = useCallback(async (documentId) => {
-    if (!documentId || !window.confirm("Delete this document?")) return;
+    if (!documentId) return;
+    const confirmed = await confirmAction({ title: "Delete document?", description: "This document will be permanently removed.", confirmLabel: "Delete document" });
+    if (!confirmed) return;
 
-    setError("");
-    setMessage("");
     try {
       await api.delete(`/documents/${documentId}`);
-      setMessage("Document deleted.");
+      notify.success("Document deleted.");
       setPreviewDocument((current) => current?._id === documentId ? null : current);
       await loadDocuments();
-    } catch (requestError) {
-      setError(requestError.response?.data?.message || "Unable to delete document.");
+    } catch {
+      // API errors are surfaced by the global notification interceptor.
     }
   }, [loadDocuments]);
 
@@ -290,8 +284,6 @@ export default function Profile() {
 
     setReplaceSubmitting(true);
     setReplaceProgress(0);
-    setError("");
-    setMessage("");
 
     try {
       const payload = new FormData();
@@ -309,10 +301,10 @@ export default function Profile() {
 
       setReplaceDocument(null);
       setReplaceForm(initialDocumentForm);
-      setMessage("Document updated successfully.");
+      notify.success("Document updated successfully.");
       await loadDocuments();
-    } catch (requestError) {
-      setError(requestError.response?.data?.message || "Unable to update document.");
+    } catch {
+      // API errors are surfaced by the global notification interceptor.
     } finally {
       setReplaceSubmitting(false);
       setReplaceProgress(0);
@@ -343,18 +335,6 @@ export default function Profile() {
             onEdit={() => setEditOpen(true)}
             onDownload={downloadProfile}
           />
-
-          {message && (
-            <Motion.div variants={itemMotion} className="rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-medium text-blue-700 dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-300">
-              {message}
-            </Motion.div>
-          )}
-
-          {error && (
-            <Motion.div variants={itemMotion} className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300">
-              {error}
-            </Motion.div>
-          )}
 
           <EmployeeProfileSummary profile={profile} completion={completion} documentStats={documentStats} />
 
@@ -387,18 +367,6 @@ export default function Profile() {
     <Layout>
       <Motion.div variants={pageMotion} initial="hidden" animate="visible" className="mx-auto w-full max-w-[1600px] space-y-6">
         <ProfileHeader profile={profile} completion={completion} documentStats={documentStats} onEdit={() => setEditOpen(true)} onDownload={downloadProfile} />
-
-        {message && (
-          <Motion.div variants={itemMotion} className="rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-medium text-blue-700 dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-300">
-            {message}
-          </Motion.div>
-        )}
-
-        {error && (
-          <Motion.div variants={itemMotion} className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300">
-            {error}
-          </Motion.div>
-        )}
 
         <Motion.div variants={itemMotion} className="grid gap-6 xl:grid-cols-[340px_1fr]">
           <aside className="space-y-6 xl:sticky xl:top-24 xl:self-start">
@@ -1084,15 +1052,14 @@ function ProfessionalDetails({ profile }) {
 
 function LeaveAnalytics({ profile }) {
   const leaveItems = [
-    { label: "Paid Leave", value: Number(profile?.leaveBalance?.paid || 0), max: 18, color: "#2563EB" },
-    { label: "Sick Leave", value: Number(profile?.leaveBalance?.sick || 0), max: 10, color: "#10B981" },
-    { label: "Casual Leave", value: Number(profile?.leaveBalance?.casual || 0), max: 7, color: "#F59E0B" }
+    { label: "Casual Leave", value: Number(profile?.leaveBalance?.casual || 0), max: 5, color: "#2563EB" },
+    { label: "Medical Leave", value: Number(profile?.leaveBalance?.medical ?? profile?.leaveBalance?.sick ?? 0), max: 5, color: "#10B981" }
   ];
 
   return (
     <Card className="border-white/70 bg-white/80 p-5 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/80 sm:p-6">
       <SectionHeader eyebrow="Leave" title="Leave Balance Analytics" description="Circular balance indicators for all leave categories." />
-      <div className="mt-6 grid gap-4 md:grid-cols-3">
+      <div className="mt-6 grid gap-4 md:grid-cols-2">
         {leaveItems.map((item) => <LeaveCard key={item.label} item={item} />)}
       </div>
     </Card>
@@ -1243,9 +1210,12 @@ function EditProfileModal({ open, profile, saving, onClose, onSubmit }) {
   const canManageSensitiveFields = role === "admin";
   const hasUnsavedChanges = JSON.stringify(form) !== JSON.stringify(initialForm);
 
-  const requestClose = useCallback(() => {
+  const requestClose = useCallback(async () => {
     if (saving) return;
-    if (hasUnsavedChanges && !window.confirm("Discard unsaved profile changes?")) return;
+    if (hasUnsavedChanges) {
+      const confirmed = await confirmAction({ title: "Discard profile changes?", description: "Your unsaved profile changes will be lost.", confirmLabel: "Discard changes", tone: "warning" });
+      if (!confirmed) return;
+    }
     onClose();
   }, [hasUnsavedChanges, onClose, saving]);
 
@@ -1278,11 +1248,6 @@ function EditProfileModal({ open, profile, saving, onClose, onSubmit }) {
     if (canManageSensitiveFields) {
       payload.role = form.role === "employee" ? "Employee" : form.role;
       payload.status = form.status;
-      payload.leaveBalance = {
-        paid: Number(form.paidLeave || 0),
-        sick: Number(form.sickLeave || 0),
-        casual: Number(form.casualLeave || 0)
-      };
     }
 
     onSubmit(payload);
@@ -1317,9 +1282,8 @@ function EditProfileModal({ open, profile, saving, onClose, onSubmit }) {
         <Input label="Emergency Name" required={false} value={form.emergencyName} onChange={(event) => setForm({ ...form, emergencyName: event.target.value })} />
         <Input label="Emergency Relation" required={false} value={form.emergencyRelation} onChange={(event) => setForm({ ...form, emergencyRelation: event.target.value })} />
         <Input label="Emergency Phone" required={false} value={form.emergencyPhone} onChange={(event) => setForm({ ...form, emergencyPhone: event.target.value })} />
-        <Input label="Paid Leave" type="number" required={false} disabled={!canManageSensitiveFields} value={form.paidLeave} onChange={(event) => setForm({ ...form, paidLeave: event.target.value })} />
-        <Input label="Sick Leave" type="number" required={false} disabled={!canManageSensitiveFields} value={form.sickLeave} onChange={(event) => setForm({ ...form, sickLeave: event.target.value })} />
-        <Input label="Casual Leave" type="number" required={false} disabled={!canManageSensitiveFields} value={form.casualLeave} onChange={(event) => setForm({ ...form, casualLeave: event.target.value })} />
+        <Input label="Casual Leave (automatic)" type="number" required={false} disabled value={form.casualLeave} />
+        <Input label="Medical Leave (automatic)" type="number" required={false} disabled value={form.medicalLeave} />
         <Textarea label="Skills (comma separated)" required={false} value={form.skills} onChange={(event) => setForm({ ...form, skills: event.target.value })} />
         <Textarea label="Projects (comma separated)" required={false} value={form.projectsWorkedOn} onChange={(event) => setForm({ ...form, projectsWorkedOn: event.target.value })} />
         <Textarea label="Current Address" required={false} value={form.currentAddress} onChange={(event) => setForm({ ...form, currentAddress: event.target.value })} />
@@ -1500,9 +1464,8 @@ function toEditForm(profile = {}) {
     emergencyName: profile.emergencyContact?.name || "",
     emergencyRelation: profile.emergencyContact?.relation || "",
     emergencyPhone: profile.emergencyContact?.phone || "",
-    paidLeave: profile.leaveBalance?.paid ?? 0,
-    sickLeave: profile.leaveBalance?.sick ?? 0,
-    casualLeave: profile.leaveBalance?.casual ?? 0
+    casualLeave: profile.leaveBalance?.casual ?? 0,
+    medicalLeave: profile.leaveBalance?.medical ?? profile.leaveBalance?.sick ?? 0
   };
 }
 

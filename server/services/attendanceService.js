@@ -1,6 +1,7 @@
 import Attendance from "../models/Attendance.js";
 import User from "../models/User.js";
-import { getLateMinutes, getShiftDayRange, getShiftTiming, isWithinShiftWindow } from "../utils/attendanceShift.js";
+import { getLateMinutes, getShiftBoundsForDay, getShiftDayRange, getShiftTiming, isWithinShiftWindow } from "../utils/attendanceShift.js";
+import { isOfficialHolidayDate } from "../controllers/holidayController.js";
 import { isPayrollPeriodLocked } from "./payrollSettingsService.js";
 
 const DUPLICATE_INTERVAL_MS = Number(process.env.ATTENDANCE_DUPLICATE_INTERVAL_MS || 300000);
@@ -95,6 +96,15 @@ export const recordAttendance = async ({
 }) => {
   const normalizedAction = String(action || "checkin").toLowerCase();
   const now = new Date();
+  const isWeekend = now.getDay() === 0 || now.getDay() === 6;
+  const isHoliday = isWeekend ? false : await isOfficialHolidayDate(now);
+
+  if (isWeekend || isHoliday) {
+    const error = new Error("Attendance is not allowed on weekends or holidays.");
+    error.statusCode = 403;
+    throw error;
+  }
+
   if (await isPayrollPeriodLocked(now)) {
     const error = new Error("Attendance is locked because payroll has already been processed for this month.");
     error.statusCode = 409;
@@ -103,6 +113,8 @@ export const recordAttendance = async ({
   const employee = await User.findById(userId).select("shiftDetails");
   const shiftDetails = employee?.shiftDetails || "";
   const { start: shiftDate } = getShiftDayRange(now, shiftDetails);
+  const lateMinutes = getLateMinutes(now, shiftDetails);
+  const needsApproval = requiresApproval && lateMinutes > LATE_GRACE_MINUTES;
 
   if (normalizedAction !== "checkout" && !allowOutsideShiftWindow && !isWithinShiftWindow(now, shiftDetails)) {
     const error = new Error(`Clock-in is only allowed during your assigned ${getShiftTiming(shiftDetails)}.`);
@@ -135,7 +147,7 @@ export const recordAttendance = async ({
   }
 
   if (!record) {
-    const approvalStatus = requiresApproval && normalizedAction !== "checkout" ? "pending" : "not_required";
+    const approvalStatus = needsApproval && normalizedAction !== "checkout" ? "pending" : "not_required";
     record = await Attendance.create({
       userId,
       date: shiftDate,
@@ -147,7 +159,7 @@ export const recordAttendance = async ({
       method,
       attendanceType: method,
       isLate: deriveStatus(now, shiftDetails) === "Late",
-      lateMinutes: getLateMinutes(now, shiftDetails),
+      lateMinutes,
       location,
       faceData,
       faceVerified,
@@ -194,7 +206,19 @@ export const recordAttendance = async ({
       return record;
     }
 
-    if (requiresApproval && record.approvalStatus === "rejected") {
+    if (record.checkOut) {
+      const error = new Error("Attendance for this shift is already complete.");
+      error.statusCode = 409;
+      throw error;
+    }
+
+    if (record.checkIn) {
+      const error = new Error("Attendance has already been clocked in for this shift.");
+      error.statusCode = 409;
+      throw error;
+    }
+
+    if (needsApproval && record.approvalStatus === "rejected") {
       record.checkInRequestedAt = now;
       record.approvalStatus = "pending";
       record.approvalActionAt = null;
@@ -225,4 +249,50 @@ export const recordAttendance = async ({
 
   await emitAttendanceEvent(req, record, normalizedAction);
   return record;
+};
+
+export const autoCheckoutEndedShifts = async (app, now = new Date()) => {
+  const activeRecords = await Attendance.find({
+    checkIn: { $ne: null },
+    checkOut: null,
+    approvalStatus: { $in: ["not_required", "approved"] }
+  }).populate("userId", "shiftDetails");
+
+  let completed = 0;
+  for (const record of activeRecords) {
+    const shiftDetails = record.userId?.shiftDetails || "";
+    const { end } = getShiftBoundsForDay(record.date, shiftDetails);
+    if (end > now || end <= record.checkIn) continue;
+
+    const workMinutes = calculateWorkMinutes(record.checkIn, end);
+    const updated = await Attendance.findOneAndUpdate(
+      { _id: record._id, checkOut: null, checkIn: { $ne: null } },
+      {
+        $set: {
+          checkOut: end,
+          workMinutes,
+          workHours: Number((workMinutes / 60).toFixed(2))
+        }
+      },
+      { returnDocument: "after" }
+    );
+
+    if (updated) {
+      completed += 1;
+      await emitAttendanceEvent({ app }, updated, "checkout");
+    }
+  }
+
+  return completed;
+};
+
+export const startAttendanceAutoCheckout = (app) => {
+  const intervalMs = Number(process.env.ATTENDANCE_AUTO_CHECKOUT_INTERVAL_MS || 60000);
+  const timer = setInterval(() => {
+    autoCheckoutEndedShifts(app).catch((error) => {
+      console.error("Attendance auto checkout failed:", error.message);
+    });
+  }, Math.max(intervalMs, 10000));
+  timer.unref?.();
+  return timer;
 };

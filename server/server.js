@@ -34,8 +34,13 @@ import profileRoutes from "./routes/profileRoutes.js";
 import biometricRoutes from "./routes/biometricRoutes.js";
 import rfidRoutes from "./routes/rfidRoutes.js";
 import { startRfidSerialBridge } from "./services/rfidSerialService.js";
+import { startAttendanceAutoCheckout } from "./services/attendanceService.js";
+import { startMonthlyLeaveAccrual } from "./services/leaveAccrualService.js";
 
 dotenv.config();
+console.log("JWT_SECRET:", process.env.JWT_SECRET);
+console.log("JWT_REFRESH_SECRET:", process.env.JWT_REFRESH_SECRET);
+console.log("Loaded .env from:", process.cwd());
 
 const app = express();
 const server = http.createServer(app);  
@@ -126,6 +131,8 @@ io.on("connection", (socket) => {
 server.listen(PORT, () => {
   console.log("Server running on port " + PORT);
   startRfidSerialBridge(app);
+  startAttendanceAutoCheckout(app);
+  startMonthlyLeaveAccrual();
 });
 
 server.on("error", (error) => {

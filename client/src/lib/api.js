@@ -1,4 +1,5 @@
 import axios from "axios";
+import { getApiErrorMessage, notify } from "./notify";
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || "http://localhost:5000/api",
@@ -10,6 +11,7 @@ let refreshRequest = null;
 
 const notifySessionExpired = () => {
   if (typeof window !== "undefined") {
+    notify.warning("Session expired. Please log in again.", { id: "session-expired" });
     window.dispatchEvent(new Event(sessionExpiredEvent));
   }
 };
@@ -29,15 +31,28 @@ api.interceptors.response.use(
     ) {
       originalRequest._retry = true;
       try {
-        refreshRequest ||= api.post("/auth/refresh").finally(() => {
+        refreshRequest ||= api.post("/auth/refresh", undefined, { silentToast: true }).finally(() => {
           refreshRequest = null;
         });
         await refreshRequest;
         return api(originalRequest);
       } catch {
         notifySessionExpired();
-        error.response.data = { message: "Session expired. Please log in again." };
+        if (error.response) {
+          error.response.data = { message: "Session expired. Please log in again." };
+        } else {
+          error.message = "Session expired. Please log in again.";
+        }
+        originalRequest.silentToast = true;
       }
+    }
+
+    if (!error.config?.silentToast && !error.config?._toastShown) {
+      if (error.config) error.config._toastShown = true;
+      const message = getApiErrorMessage(error);
+      const status = error.response?.status;
+      if (status === 409 || status === 422) notify.warning(message);
+      else notify.error(message);
     }
 
     return Promise.reject(error);

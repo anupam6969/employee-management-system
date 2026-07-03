@@ -401,7 +401,10 @@ export const recordBiometricAttendance = async (req, res) => {
       attendance
     });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    res.status(error.statusCode || 500).json({
+      message: error.message,
+      ...(error.details || {})
+    });
   }
 };
 

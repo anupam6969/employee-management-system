@@ -67,17 +67,26 @@ export const sanitizeEmployeePayload = (payload = {}) => {
     nextPayload.dateOfBirth = null;
   }
 
+  if ("salary" in payload) {
+    if (payload.salary === "" || payload.salary === null || payload.salary === undefined) {
+      delete nextPayload.salary;
+    } else {
+      nextPayload.salary = Number(payload.salary);
+    }
+  }
+
   return nextPayload;
 };
 
 export const normalizeLeaveBalance = (value = {}) => {
   const source = typeof value?.toObject === "function" ? value.toObject() : value;
-  const paidSource = source?.paid ?? source?.annual ?? 18;
+  const medical = Number(source?.medical ?? source?.sick ?? 0);
 
   return {
-    paid: Number(paidSource ?? 18),
-    sick: Number(source?.sick ?? 10),
-    casual: Number(source?.casual ?? 7)
+    paid: Number(source?.paid ?? 0),
+    sick: medical,
+    casual: Number(source?.casual ?? 0),
+    medical
   };
 };
 

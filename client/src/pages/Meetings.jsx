@@ -28,6 +28,7 @@ import Modal from "../components/ui/Modal";
 import Skeleton from "../components/ui/Skeleton";
 import { Input, Select, Textarea } from "../components/ui/Form";
 import { formatDate, formatTime } from "../utils/format";
+import { notify } from "../lib/notify";
 
 const meetingTypes = [
   { value: "team-sync", label: "Team Sync" },
@@ -88,8 +89,6 @@ export default function Meetings() {
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
   const [scope, setScope] = useState(isAdmin ? "all" : "my");
 
   const loadMeetings = useCallback(async () => {
@@ -102,7 +101,6 @@ export default function Meetings() {
 
     const loadWorkspace = async () => {
       setLoading(true);
-      setError("");
       try {
         const [meetingResponse, employeeResponse] = await Promise.all([
           api.get("/meetings"),
@@ -112,8 +110,8 @@ export default function Meetings() {
         if (!active) return;
         setMeetings(meetingResponse.data);
         setTeam(employeeResponse.data);
-      } catch (requestError) {
-        if (active) setError(requestError.response?.data?.message || "Unable to load meetings.");
+      } catch {
+        // API errors are surfaced by the global notification interceptor.
       } finally {
         if (active) setLoading(false);
       }
@@ -144,8 +142,6 @@ export default function Meetings() {
   const handleSubmit = async (event) => {
     event.preventDefault();
     setSaving(true);
-    setError("");
-    setMessage("");
 
     try {
       const payload = {
@@ -156,12 +152,12 @@ export default function Meetings() {
         participantIds: form.participantIds.filter(Boolean)
       };
       await api.post("/meetings", payload);
-      setMessage("Meeting scheduled successfully.");
+      notify.success("Meeting scheduled successfully.");
       setScheduleOpen(false);
       setForm({ ...emptyMeeting, scheduledFor: nextMeetingSlot() });
       await loadMeetings();
-    } catch (requestError) {
-      setError(requestError.response?.data?.message || "Unable to schedule meeting.");
+    } catch {
+      // API errors are surfaced by the global notification interceptor.
     } finally {
       setSaving(false);
     }
@@ -171,19 +167,6 @@ export default function Meetings() {
     <Layout>
       <main className="mx-auto max-w-[1600px]">
         <div className="space-y-6">
-          {message && (
-            <Motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300">
-              {message}
-            </Motion.div>
-          )}
-
-          {error && (
-            <Motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} className="flex items-center gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300">
-              <AlertCircle size={17} />
-              {error}
-            </Motion.div>
-          )}
-
           <div>
             <main className="space-y-6">
               <MeetingCommandBar query={query} setQuery={setQuery} onSchedule={() => setScheduleOpen(true)} scope={scope} setScope={setScope} isAdmin={isAdmin} />

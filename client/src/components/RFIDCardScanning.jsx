@@ -1,12 +1,11 @@
 import { useState, useRef, useEffect } from "react";
 import api from "../lib/api";
-import { Loader2, Check, X, AlertCircle } from "lucide-react";
+import { Loader2, AlertCircle } from "lucide-react";
+import { notify } from "../lib/notify";
 
 export default function RFIDCardScanning() {
   const [cardNumber, setCardNumber] = useState("");
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
   const [lastScan, setLastScan] = useState(null);
   const inputRef = useRef(null);
 
@@ -19,13 +18,11 @@ export default function RFIDCardScanning() {
     e.preventDefault();
 
     if (!cardNumber.trim()) {
-      setError("Please scan a card");
+      notify.warning("Please scan a card");
       return;
     }
 
     try {
-      setError("");
-      setSuccess("");
       setLoading(true);
 
       const { data } = await api.post("/rfid/scan", {
@@ -33,7 +30,7 @@ export default function RFIDCardScanning() {
         action: "checkin"
       });
 
-      setSuccess(
+      notify.success(
         `Attendance recorded! ${data.employee?.name} - ${data.attendance?.status}`
       );
       setLastScan({
@@ -45,10 +42,8 @@ export default function RFIDCardScanning() {
       setCardNumber("");
       inputRef.current?.focus();
 
-      setTimeout(() => setSuccess(""), 3000);
-    } catch (err) {
-      const errorMsg = err.response?.data?.message || "Failed to scan card";
-      setError(errorMsg);
+    } catch {
+      // API errors are surfaced by the global notification interceptor.
       setCardNumber("");
     } finally {
       setLoading(false);
@@ -100,21 +95,6 @@ export default function RFIDCardScanning() {
             <p className="text-xs text-gray-500">
               {lastScan.time} • Status: {lastScan.status}
             </p>
-          </div>
-        )}
-
-        {/* Messages */}
-        {error && (
-          <div className="p-3 bg-red-50 text-red-600 rounded-lg flex gap-2 items-start">
-            <X size={20} className="flex-shrink-0 mt-0.5" />
-            <div className="text-sm">{error}</div>
-          </div>
-        )}
-
-        {success && (
-          <div className="p-3 bg-green-50 text-green-600 rounded-lg flex gap-2 items-start">
-            <Check size={20} className="flex-shrink-0 mt-0.5" />
-            <div className="text-sm">{success}</div>
           </div>
         )}
 

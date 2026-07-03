@@ -1,7 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { motion as Motion } from "framer-motion";
 import {
-  AlertCircle,
   Check,
   CheckCheck,
   Loader2,
@@ -39,7 +38,6 @@ export default function Chat() {
   const [loadingTeam, setLoadingTeam] = useState(true);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [sending, setSending] = useState(false);
-  const [error, setError] = useState("");
   const [onlineUserIds, setOnlineUserIds] = useState([]);
   const [conversationSummaries, setConversationSummaries] = useState({});
   const bottomRef = useRef(null);
@@ -56,7 +54,6 @@ export default function Chat() {
       if (!currentUserId) return;
 
       setLoadingTeam(true);
-      setError("");
       try {
         const { data } = await api.get("/employees");
         if (!active) return;
@@ -67,8 +64,8 @@ export default function Chat() {
           const currentId = getUserId(current);
           return filtered.some((member) => getUserId(member) === currentId) ? current : filtered[0] || null;
         });
-      } catch (requestError) {
-        if (active) setError(requestError.response?.data?.message || "Unable to load teammates.");
+      } catch {
+        // API errors are surfaced by the global notification interceptor.
       } finally {
         if (active) setLoadingTeam(false);
       }
@@ -94,15 +91,16 @@ export default function Chat() {
       if (!silent) setLoadingMessages(true);
       try {
         const { data } = await api.get("/messages", {
-          params: { userA: currentUserId, userB: selectedUserId }
+          params: { userA: currentUserId, userB: selectedUserId },
+          silentToast: silent
         });
         if (active) {
           setMessages(data);
           await api.patch(`/messages/seen/${selectedUserId}`);
           await loadConversationSummaries();
         }
-      } catch (requestError) {
-        if (active && !silent) setError(requestError.response?.data?.message || "Unable to load messages.");
+      } catch {
+        // Initial errors are surfaced globally; background polling stays silent.
       } finally {
         if (active && !silent) setLoadingMessages(false);
       }
@@ -197,7 +195,6 @@ export default function Chat() {
     setMessages((current) => [...current, optimisticMessage]);
     setText("");
     setSending(true);
-    setError("");
 
     try {
       const { data } = await api.post("/messages/send", {
@@ -207,10 +204,9 @@ export default function Chat() {
       });
       setMessages((current) => current.map((message) => (message._id === optimisticId ? data : message)));
       await loadConversationSummaries();
-    } catch (requestError) {
+    } catch {
       setMessages((current) => current.filter((message) => message._id !== optimisticId));
       setText(trimmedText);
-      setError(requestError.response?.data?.message || "Message could not be sent.");
     } finally {
       setSending(false);
     }
@@ -274,13 +270,6 @@ export default function Chat() {
 
               <section className="flex min-w-0 min-h-0 flex-col">
                 <ConversationHeader selectedUser={selectedUser} lastMessage={lastMessage} onlineUserIds={onlineUserIds} />
-
-                {error && (
-                  <div className="mx-5 mt-5 flex items-center gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300">
-                    <AlertCircle size={17} />
-                    {error}
-                  </div>
-                )}
 
                 <div className="min-h-0 flex-1 overflow-y-auto bg-gradient-to-b from-slate-50 to-white p-4 dark:from-slate-950 dark:to-slate-900 sm:p-5">
                   {loadingMessages && (

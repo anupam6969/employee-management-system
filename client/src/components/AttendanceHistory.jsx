@@ -24,7 +24,6 @@ const STATUS_COLORS = {
 export default function AttendanceHistory() {
   const [attendanceRecords, setAttendanceRecords] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
   const [filterMethod, setFilterMethod] = useState("all");
   const [filterStatus, setFilterStatus] = useState("all");
 
@@ -33,10 +32,8 @@ export default function AttendanceHistory() {
       setLoading(true);
       const { data } = await api.get("/attendance");
       setAttendanceRecords(Array.isArray(data) ? data : []);
-      setError("");
-    } catch (err) {
-      setError("Failed to load attendance history");
-      console.error(err);
+    } catch {
+      // API errors are surfaced by the global notification interceptor.
     } finally {
       setLoading(false);
     }
@@ -132,13 +129,6 @@ export default function AttendanceHistory() {
             </select>
           </div>
         </div>
-
-        {/* Error Message */}
-        {error && (
-          <div className="mb-4 p-3 bg-red-50 text-red-600 rounded-lg text-sm">
-            {error}
-          </div>
-        )}
 
         {/* Loading State */}
         {loading && (

@@ -43,6 +43,7 @@ import Button from "../components/ui/Button";
 import Card, { SectionHeader } from "../components/ui/Card";
 import EmptyState from "../components/ui/EmptyState";
 import Modal from "../components/ui/Modal";
+import { notify } from "../lib/notify";
 import Page from "../components/ui/Page";
 import Skeleton from "../components/ui/Skeleton";
 import { Input, Select, Textarea } from "../components/ui/Form";
@@ -109,12 +110,9 @@ export default function Employees() {
   const [joiningFilter, setJoiningFilter] = useState("all");
   const [sortKey, setSortKey] = useState("name");
   const [page, setPage] = useState(1);
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
 
   const loadWorkspace = async () => {
     setLoading(true);
-    setError("");
     try {
       const [employeeRes, attendanceRes, leaveRes, payrollRes] = await Promise.all([
         api.get("/employees"),
@@ -126,8 +124,8 @@ export default function Employees() {
       setAttendance(attendanceRes.data || []);
       setLeaves(leaveRes.data || []);
       setPayroll(payrollRes.data || []);
-    } catch (requestError) {
-      setError(requestError.response?.data?.message || "Unable to load employee workspace.");
+    } catch {
+      // API errors are surfaced by the global notification interceptor.
     } finally {
       setLoading(false);
     }
@@ -147,9 +145,8 @@ export default function Employees() {
       setLeaves(leaveRes.data || []);
       setPayroll(payrollRes.data || []);
       setLoading(false);
-    }).catch((requestError) => {
+    }).catch(() => {
       if (!active) return;
-      setError(requestError.response?.data?.message || "Unable to load employee workspace.");
       setLoading(false);
     });
 
@@ -218,23 +215,22 @@ export default function Employees() {
   const handleSubmit = async (event) => {
     event.preventDefault();
     setSaving(true);
-    setError("");
-    setMessage("");
     try {
       const payload = toEmployeePayload(form);
       if (editingId) {
+        const previousEmployee = employees.find((employee) => employee._id === editingId);
         await api.put(`/employees/${editingId}`, payload);
-        setMessage("Employee updated successfully.");
+        notify.success(previousEmployee?.shiftDetails !== form.shiftDetails ? "Employee updated and shift changed successfully." : "Employee updated successfully.");
       } else {
         delete payload.employeeId;
         delete payload.password;
         await api.post("/employees", payload);
-        setMessage("Employee added successfully.");
+        notify.success("Employee added and shift assigned successfully.");
       }
       setEmployeeModalOpen(false);
       await loadWorkspace();
-    } catch (requestError) {
-      setError(requestError.response?.data?.message || "Unable to save employee.");
+    } catch {
+      // API errors are surfaced by the global notification interceptor.
     } finally {
       setSaving(false);
     }
@@ -245,11 +241,11 @@ export default function Employees() {
     setSaving(true);
     try {
       await api.delete(`/employees/${deleteTarget._id}`);
-      setMessage(`${deleteTarget.name} deleted.`);
+      notify.success(`${deleteTarget.name} deleted successfully.`);
       setDeleteTarget(null);
       await loadWorkspace();
-    } catch (requestError) {
-      setError(requestError.response?.data?.message || "Unable to delete employee.");
+    } catch {
+      // API errors are surfaced by the global notification interceptor.
     } finally {
       setSaving(false);
     }
@@ -263,10 +259,10 @@ export default function Employees() {
       await api.put(`/employees/${statusTarget._id}`, { status: nextStatus });
       setEmployees((current) => current.map((employee) => employee._id === statusTarget._id ? { ...employee, status: nextStatus } : employee));
       setSelectedEmployee((current) => current?._id === statusTarget._id ? { ...current, status: nextStatus } : current);
-      setMessage(`${statusTarget.name} ${nextStatus === "Active" ? "activated" : "suspended"}.`);
+      notify.success(`${statusTarget.name} ${nextStatus === "Active" ? "activated" : "suspended"}.`);
       setStatusTarget(null);
-    } catch (requestError) {
-      setError(requestError.response?.data?.message || "Unable to update employee status.");
+    } catch {
+      // API errors are surfaced by the global notification interceptor.
     } finally {
       setSaving(false);
     }
@@ -284,8 +280,6 @@ export default function Employees() {
         <div className="min-w-0 space-y-6">
           <HeroSection onCreate={openCreate} employees={employees} analytics={analytics} />
 
-          {message && <Alert tone="blue" text={message} />}
-          {error && <Alert tone="rose" text={error} />}
 
           {loading ? <SkeletonGrid /> : <AnalyticsGrid analytics={analytics} />}
 
@@ -665,7 +659,15 @@ function CreateEmployeeStep({ form, setForm }) {
         <option value="UK Shift - 13:00 to 22:00">UK Shift - 13:00 to 22:00</option>
         <option value="US Shift - 20:00 to 05:00">US Shift - 20:00 to 05:00</option>
       </Select>
-      <Input label="Salary" type="number" value={form.salary} onChange={(event) => setForm({ ...form, salary: event.target.value })} />
+      <Input
+        label="Salary"
+        type="number"
+        required={false}
+        disabled
+        hint="Salary entry is temporarily disabled."
+        className="cursor-not-allowed bg-slate-100 text-slate-500 opacity-70 dark:bg-slate-900 dark:text-slate-500"
+        value={form.salary}
+      />
       <Input label="Contact Number" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} />
       <Input label="Date of Joining" type="date" value={form.dateOfJoining} onChange={(event) => setForm({ ...form, dateOfJoining: event.target.value })} />
       <Input label="Date of Birth" type="date" value={form.dateOfBirth} onChange={(event) => setForm({ ...form, dateOfBirth: event.target.value })} />
@@ -878,9 +880,8 @@ function EmployeeProfileDrawer({ open, employee, documents, attendance, leaves, 
 
                 <ProfileSection title="Leave Information" icon={CalendarDays}>
                   <InfoGrid items={[
-                    ["Paid Leave", employee.leaveBalance?.paid ?? 0],
-                    ["Sick Leave", employee.leaveBalance?.sick ?? 0],
                     ["Casual Leave", employee.leaveBalance?.casual ?? 0],
+                    ["Medical Leave", employee.leaveBalance?.medical ?? employee.leaveBalance?.sick ?? 0],
                     ["Pending Requests", employeeLeaves.filter((item) => item.status === "pending").length]
                   ]} />
                   <Timeline items={employeeLeaves.slice(0, 5).map((item) => ({
@@ -1017,13 +1018,6 @@ function ConfirmModal({ open, title, description, actionLabel, danger, saving, o
   );
 }
 
-function Alert({ tone, text }) {
-  const classes = tone === "rose"
-    ? "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300"
-    : "border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-300";
-  return <div className={`rounded-2xl border px-4 py-3 text-sm font-medium ${classes}`}>{text}</div>;
-}
-
 function HeroMetric({ label, value }) {
   return (
     <div className="rounded-2xl bg-white/10 p-4">
@@ -1077,9 +1071,10 @@ function toEmployeePayload(form) {
   const payload = {
     ...form,
     skills: form.skills,
-    projectsWorkedOn: form.projectsWorkedOn,
-    salary: Number(form.salary || 0)
+    projectsWorkedOn: form.projectsWorkedOn
   };
+  if (form.salary === "" || form.salary === null || form.salary === undefined) delete payload.salary;
+  else payload.salary = Number(form.salary);
   if (!payload.password) delete payload.password;
   return payload;
 }

@@ -24,6 +24,7 @@ import { useVoiceRecognition } from "../hooks/useVoiceRecognition";
 import { useWebcamFace } from "../hooks/useWebcamFace";
 import Button from "./ui/Button";
 import Badge from "./ui/Badge";
+import { notify } from "../lib/notify";
 
 const methodLabels = {
   face_recognition: "Face Recognition",
@@ -110,9 +111,11 @@ function FaceAttendancePanel({ onAttendanceMarked }) {
     captureDescriptor
   } = useWebcamFace();
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
   const hasFace = Boolean(user?.faceProfile?.embedding?.length);
+
+  useEffect(() => {
+    if (cameraError) notify.error(cameraError);
+  }, [cameraError]);
 
   const enroll = async () => {
     await runFaceAction(async () => {
@@ -123,7 +126,7 @@ function FaceAttendancePanel({ onAttendanceMarked }) {
       });
       const nextUser = { ...user, faceProfile: data.faceProfile };
       setUser(nextUser);
-      setMessage("Face profile registered securely.");
+      notify.success("Face profile registered securely.");
     });
   };
 
@@ -137,19 +140,18 @@ function FaceAttendancePanel({ onAttendanceMarked }) {
         faceEmbedding: descriptor.embedding,
         liveness: descriptor.liveness
       });
-      setMessage(data?.message || (action === "checkout" ? "Face checkout saved." : "Face attendance marked."));
+      const feedback = data?.message || (action === "checkout" ? "Face checkout saved." : "Face attendance marked.");
+      notify.success(feedback);
       onAttendanceMarked?.();
     });
   };
 
   const runFaceAction = async (runner) => {
     setBusy(true);
-    setError("");
-    setMessage("");
     try {
       await runner();
     } catch (err) {
-      setError(err.response?.data?.message || err.message || "Face attendance failed.");
+      notify.error(err.response?.data?.message || err.message || "Face attendance failed.");
     } finally {
       setBusy(false);
     }
@@ -184,9 +186,6 @@ function FaceAttendancePanel({ onAttendanceMarked }) {
           <Button onClick={() => mark("checkin")} disabled={!active || busy} icon={CheckCircle2}>{t("attendance.checkIn")}</Button>
           <Button onClick={() => mark("checkout")} disabled={!active || busy} variant="danger" icon={Fingerprint}>{t("attendance.checkOut")}</Button>
         </div>
-        {busy && <StatusLine tone="blue" icon={Loader2} text="Processing face descriptor..." spin />}
-        {(error || cameraError) && <StatusLine tone="rose" icon={XCircle} text={error || cameraError} />}
-        {message && <StatusLine tone="emerald" icon={CheckCircle2} text={message} />}
       </div>
     </div>
   );
@@ -196,25 +195,25 @@ function VoiceAttendancePanel({ onAttendanceMarked }) {
   const { t } = useTranslation();
   const voice = useVoiceRecognition();
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (voice.error) notify.error(voice.error);
+  }, [voice.error]);
 
   useEffect(() => {
     const mark = async () => {
       if (!voice.transcript) return;
       setBusy(true);
-      setError("");
-      setMessage("");
       try {
         const { data } = await api.post("/attendance/voice", {
           transcript: voice.transcript,
           language: voice.language,
           attempts: voice.attempts
         });
-        setMessage(data.message || "Voice attendance marked.");
+        notify.success(data.message || "Voice attendance marked.");
         onAttendanceMarked?.();
-      } catch (err) {
-        setError(err.response?.data?.message || "Voice attendance failed.");
+      } catch {
+        // API errors are surfaced by the global notification interceptor.
       } finally {
         setBusy(false);
       }
@@ -250,9 +249,6 @@ function VoiceAttendancePanel({ onAttendanceMarked }) {
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">Transcript</p>
           <p className="mt-2 min-h-12 text-xl font-semibold text-slate-950 dark:text-white">{voice.transcript || "Waiting for microphone input..."}</p>
         </div>
-        {busy && <StatusLine tone="blue" icon={Loader2} text="Validating command..." spin />}
-        {(error || voice.error) && <StatusLine tone="rose" icon={XCircle} text={error || voice.error} />}
-        {message && <StatusLine tone="emerald" icon={CheckCircle2} text={message} />}
       </div>
     </div>
   );
@@ -262,21 +258,17 @@ function RFIDScanPanel({ onAttendanceMarked }) {
   const { t } = useTranslation();
   const [cardNumber, setCardNumber] = useState("");
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
 
   const scan = async (event) => {
     event.preventDefault();
     setBusy(true);
-    setError("");
-    setMessage("");
     try {
       const { data } = await api.post("/rfid/scan", { cardNumber: cardNumber.trim(), action: "checkin" });
-      setMessage(data.message || `${data.employee?.name || "Employee"} marked ${data.attendance?.status || "Present"}.`);
+      notify.success(data.message || `${data.employee?.name || "Employee"} marked ${data.attendance?.status || "Present"}.`);
       setCardNumber("");
       onAttendanceMarked?.();
-    } catch (err) {
-      setError(err.response?.data?.message || "RFID scan failed.");
+    } catch {
+      // API errors are surfaced by the global notification interceptor.
     } finally {
       setBusy(false);
     }
@@ -298,8 +290,6 @@ function RFIDScanPanel({ onAttendanceMarked }) {
           {busy ? "Processing" : t("attendance.scanCard")}
         </Button>
       </div>
-      {error && <StatusLine tone="rose" icon={XCircle} text={error} />}
-      {message && <StatusLine tone="emerald" icon={CheckCircle2} text={message} />}
     </form>
   );
 }
@@ -410,8 +400,6 @@ function RFIDAdminPanel() {
   const [cards, setCards] = useState([]);
   const [employeeId, setEmployeeId] = useState("");
   const [cardNumber, setCardNumber] = useState("");
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
 
   const load = async () => {
     const [employeeRes, cardsRes] = await Promise.all([api.get("/employees"), api.get("/rfid/cards")]);
@@ -426,15 +414,13 @@ function RFIDAdminPanel() {
 
   const issue = async (event) => {
     event.preventDefault();
-    setError("");
-    setMessage("");
     try {
       await api.post("/rfid/cards", { employeeId, cardNumber: cardNumber.trim() || undefined, cardType: "proximity" });
       setCardNumber("");
-      setMessage("Card assigned successfully.");
+      notify.success("RFID card assigned successfully.");
       await load();
-    } catch (err) {
-      setError(err.response?.data?.message || "Unable to issue card.");
+    } catch {
+      // API errors are surfaced by the global notification interceptor.
     }
   };
 
@@ -452,8 +438,6 @@ function RFIDAdminPanel() {
         </select>
         <input value={cardNumber} onChange={(event) => setCardNumber(event.target.value)} placeholder="Optional physical card number" className="mt-3 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-800 dark:bg-slate-900" />
         <Button type="submit" className="mt-4 w-full" icon={CreditCard}>Assign card</Button>
-        {error && <StatusLine tone="rose" icon={XCircle} text={error} />}
-        {message && <StatusLine tone="emerald" icon={CheckCircle2} text={message} />}
       </form>
       <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-950">
         <h3 className="text-lg font-bold text-slate-950 dark:text-white">Card Inventory</h3>

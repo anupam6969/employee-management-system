@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { BriefcaseBusiness, Check, Clock3, IndianRupee, Plus, Search, UserPlus, X } from "lucide-react";
+import { BriefcaseBusiness, CalendarDays, Check, Clock3, IndianRupee, Plus, Search, UserPlus, X } from "lucide-react";
 import Layout from "../components/Layout";
 import Card, { SectionHeader } from "../components/ui/Card";
 import EmptyState from "../components/ui/EmptyState";
 import Skeleton from "../components/ui/Skeleton";
 import api from "../lib/api";
 import getSocket from "../lib/socket";
+import { confirmAction, notify } from "../lib/notify";
 import { useAuth } from "../context/AuthContext";
 
 const todayKey = new Date().toISOString().slice(0, 10);
@@ -24,21 +25,22 @@ function EmployeeDashboard() {
   const { user } = useAuth();
   const [summary, setSummary] = useState(null);
   const [payslips, setPayslips] = useState([]);
+  const [holidays, setHolidays] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [message, setMessage] = useState("");
 
   const loadDashboard = useCallback(async () => {
     setLoading(true);
-    setMessage("");
     try {
-      const [summaryRes, payrollRes] = await Promise.all([
+      const [summaryRes, payrollRes, holidayRes] = await Promise.all([
         api.get("/dashboard/employee-summary"),
-        api.get("/payroll/me")
+        api.get("/payroll/me"),
+        api.get("/holidays", { params: { year: currentYear } })
       ]);
       setSummary(summaryRes.data || null);
       setPayslips(payrollRes.data || []);
-    } catch (error) {
-      setMessage(error.response?.data?.message || "Unable to load employee dashboard.");
+      setHolidays(holidayRes.data || []);
+    } catch {
+      // API errors are surfaced by the global notification interceptor.
     } finally {
       setLoading(false);
     }
@@ -48,10 +50,27 @@ function EmployeeDashboard() {
     void Promise.resolve().then(loadDashboard);
   }, [loadDashboard]);
 
+  useEffect(() => {
+    const socket = getSocket();
+    const handleConnect = () => {
+      if (user?._id || user?.id) socket.emit("join", user._id || user.id);
+    };
+    socket.on("connect", handleConnect);
+    socket.on("holiday:updated", loadDashboard);
+    if (!socket.connected) socket.connect();
+    else handleConnect();
+    return () => {
+      socket.off("connect", handleConnect);
+      socket.off("holiday:updated", loadDashboard);
+    };
+  }, [loadDashboard, user]);
+
   const stats = summary?.stats || {};
   const todayAttendance = summary?.todayAttendance;
   const tasks = summary?.tasks || [];
-  const holidays = summary?.holidays || [];
+  const holidayCalendar = buildEmployeeHolidayCalendar(summary?.monthlyCalendar || [], holidays);
+  const upcomingHolidays = getUpcomingHolidays(holidays);
+  const leaveBalance = summary?.user?.leaveBalance || {};
   const latestPayslip = payslips[0];
   const firstName = String(user?.name || summary?.user?.name || "Employee").split(" ")[0];
 
@@ -69,8 +88,6 @@ function EmployeeDashboard() {
           </div>
         </div>
 
-        {message && <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300">{message}</div>}
-
         {loading ? (
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-6">
             {Array.from({ length: 6 }).map((_, index) => <Skeleton key={index} className="h-28" />)}
@@ -80,7 +97,7 @@ function EmployeeDashboard() {
             <EmployeeStat label="Attendance" value={`${attendanceRate(stats)}%`} detail="Present days this month" />
             <EmployeeStat label="Present Days" value={stats.presentDays || 0} detail={`Out of ${stats.workingDays || 0} working days`} tone="emerald" />
             <EmployeeStat label="Pending Tasks" value={stats.pendingTasks || 0} detail={`${stats.completedTasks || 0} completed`} tone="amber" />
-            <EmployeeStat label="Leave Balance" value={`${stats.totalLeavesLeft || 0}d`} detail="Available leave days" tone="blue" />
+            <EmployeeStat label="Leave Balance" value={`CL ${leaveBalance.casual || 0} / ML ${leaveBalance.medical || 0}`} detail="Monthly balance with carry-forward" tone="blue" />
             <EmployeeStat label="Absent Days" value={stats.absentDays || 0} detail="Current month" tone="rose" />
             <EmployeeStat label="Payroll" value={currency(latestPayslip?.netSalary)} detail={latestPayslip ? `${payrollMonthName(latestPayslip.month)} ${latestPayslip.year} net salary` : "No payslip generated"} tone="emerald" />
           </div>
@@ -112,21 +129,97 @@ function EmployeeDashboard() {
           </Card>
         </div>
 
-        <Card className="p-5 sm:p-6">
-          <SectionHeader title="Upcoming Holidays" description="Holiday calendar for the current month." />
-          <div className="mt-4 grid gap-3 md:grid-cols-3">
-            {holidays.slice(0, 6).map((holiday) => (
-              <div key={holiday._id} className="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
-                <p className="font-semibold text-slate-950 dark:text-white">{holiday.name}</p>
-                <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{formatDate(holiday.date)}</p>
-              </div>
-            ))}
-            {!holidays.length && <EmptyState icon={Clock3} title="No holidays this month" />}
-          </div>
-        </Card>
+        <EmployeeHolidayCalendar days={holidayCalendar} holidays={upcomingHolidays} />
       </div>
     </Layout>
   );
+}
+
+function EmployeeHolidayCalendar({ days, holidays }) {
+  const monthLabel = new Date().toLocaleDateString(undefined, { month: "long", year: "numeric" });
+
+  return (
+    <section className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.65fr)_minmax(320px,0.85fr)]">
+      <Card className="overflow-hidden p-5 sm:p-6">
+        <SectionHeader
+          eyebrow="Holiday Calendar"
+          title={monthLabel}
+          description="Company holidays and weekends highlighted across your monthly schedule."
+          actions={<span className="inline-flex items-center gap-2 rounded-xl bg-blue-50 px-3 py-2 text-xs font-bold text-blue-700 dark:bg-blue-500/10 dark:text-blue-300"><CalendarDays size={15} /> Current month</span>}
+        />
+        <div className="mt-5 overflow-x-auto pb-1">
+          <div className="min-w-[680px]">
+            <div className="grid grid-cols-7 gap-2 text-center text-xs font-semibold uppercase tracking-wide text-slate-400">
+              {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => <span key={day} className="py-1">{day}</span>)}
+            </div>
+            <div className="mt-2 grid grid-cols-7 gap-2">
+              {days.map((day) => <EmployeeHolidayCell key={day.key} day={day} />)}
+            </div>
+          </div>
+        </div>
+        <div className="mt-5 flex flex-wrap gap-4 border-t border-slate-100 pt-4 text-xs font-semibold text-slate-500 dark:border-slate-800 dark:text-slate-400">
+          <HolidayLegend color="bg-amber-400" label="Holiday" />
+          <HolidayLegend color="bg-slate-300 dark:bg-slate-600" label="Weekend" />
+          <HolidayLegend color="bg-blue-500" label="Today" />
+        </div>
+      </Card>
+
+      <Card className="p-5 sm:p-6">
+        <SectionHeader eyebrow="Upcoming" title="Holiday Details" description="Your next scheduled holidays this month." />
+        <div className="mt-5 space-y-3">
+          {holidays.slice(0, 6).map((holiday) => <UpcomingHolidayCard key={holiday._id || `${holiday.date}-${holiday.name}`} holiday={holiday} />)}
+          {!holidays.length && <EmptyState icon={CalendarDays} title="No upcoming holidays" description="There are no more scheduled holidays this month." />}
+        </div>
+      </Card>
+    </section>
+  );
+}
+
+function EmployeeHolidayCell({ day }) {
+  if (day.blank) return <div className="min-h-24 rounded-2xl" />;
+  const fillClass = day.isHoliday
+    ? "bg-amber-50 dark:bg-amber-500/10"
+    : day.isWeekend
+      ? "bg-slate-100 dark:bg-slate-950"
+      : "bg-white dark:bg-slate-900";
+  const borderClass = day.isToday
+    ? "border-blue-500 ring-2 ring-blue-100 dark:ring-blue-500/20"
+    : day.isHoliday
+      ? "border-amber-200 dark:border-amber-500/20"
+      : "border-slate-200 dark:border-slate-800";
+
+  return (
+    <div className={`relative min-h-24 rounded-2xl border p-2.5 transition-colors ${fillClass} ${borderClass}`}>
+      <div className="flex items-start justify-between gap-2">
+        <p className={`text-sm font-bold ${day.isToday ? "text-blue-700 dark:text-blue-300" : "text-slate-900 dark:text-white"}`}>{day.date.getDate()}</p>
+        {day.isHoliday && <span className="mt-0.5 h-2.5 w-2.5 rounded-full bg-amber-400 ring-4 ring-amber-100 dark:ring-amber-500/10" />}
+      </div>
+      <p className={`mt-3 line-clamp-2 text-[11px] font-semibold leading-4 ${day.isHoliday ? "text-amber-700 dark:text-amber-300" : "text-slate-400"}`}>
+        {day.holidayName || (day.isWeekend ? "Weekend" : "")}
+      </p>
+    </div>
+  );
+}
+
+function UpcomingHolidayCard({ holiday }) {
+  const date = parseDashboardHolidayDate(holiday.date);
+  return (
+    <div className="flex items-center gap-4 rounded-xl border border-slate-200 p-3 transition-colors hover:border-blue-200 hover:bg-blue-50/40 dark:border-slate-800 dark:hover:border-blue-500/20 dark:hover:bg-blue-500/5">
+      <div className="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-xl bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">
+        <span className="text-[10px] font-bold uppercase tracking-wide">{date.toLocaleDateString(undefined, { month: "short" })}</span>
+        <span className="text-xl font-bold leading-5">{date.getDate()}</span>
+      </div>
+      <div className="min-w-0">
+        <p className="truncate text-sm font-semibold text-slate-950 dark:text-white">{holiday.name}</p>
+        <p className="mt-1 text-xs font-medium text-slate-500 dark:text-slate-400">{date.toLocaleDateString(undefined, { weekday: "long", year: "numeric" })}</p>
+        <span className="mt-2 inline-flex rounded-full bg-blue-50 px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-blue-700 dark:bg-blue-500/10 dark:text-blue-300">{holiday.type || "Regional"}</span>
+      </div>
+    </div>
+  );
+}
+
+function HolidayLegend({ color, label }) {
+  return <span className="inline-flex items-center gap-2"><span className={`h-2.5 w-2.5 rounded-full ${color}`} />{label}</span>;
 }
 
 function DashboardLink({ to, children }) {
@@ -184,7 +277,6 @@ function AdminDashboard() {
   const [payrollRuns, setPayrollRuns] = useState([]);
   const [projects, setProjects] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [message, setMessage] = useState("");
 
   const loadDashboard = useCallback(async () => {
     setLoading(true);
@@ -222,8 +314,8 @@ function AdminDashboard() {
       setPayrollSummary(payrollSummaryRes.data || null);
       setPayrollRuns(payrollRunsRes.data || []);
       setProjects(projectsRes.data || []);
-    } catch (error) {
-      setMessage(error.response?.data?.message || "Unable to load dashboard data.");
+    } catch {
+      // API errors are surfaced by the global notification interceptor.
     } finally {
       setLoading(false);
     }
@@ -295,21 +387,27 @@ function AdminDashboard() {
 
   const approveLeave = async (leave) => {
     await api.patch(`/leaves/${leave._id}/status`, { status: "approved", approvedBy: user?._id || user?.id, approvedAt: new Date() });
-    setMessage("Leave request approved.");
+    notify.success("Leave request approved.");
     await refetchLeaves();
   };
 
   const rejectLeave = async (leave) => {
+    const confirmed = await confirmAction({ title: "Reject leave request?", description: "The employee will be notified and any deducted balance will be restored.", confirmLabel: "Reject leave" });
+    if (!confirmed) return;
     await api.patch(`/leaves/${leave._id}/status`, { status: "rejected" });
-    setMessage("Leave request rejected.");
+    notify.warning("Leave request rejected.");
     await refetchLeaves();
   };
 
   const reviewAttendance = async (request, status) => {
+    if (status === "rejected") {
+      const confirmed = await confirmAction({ title: "Reject attendance request?", description: "This clock-in request will be rejected.", confirmLabel: "Reject request" });
+      if (!confirmed) return;
+    }
     await api.patch(`/attendance/approval-requests/${request._id}`, status === "approved"
       ? { status: "approved", approvedAt: new Date() }
       : { status: "rejected", rejectionReason: "" });
-    setMessage(status === "approved" ? "Attendance request approved." : "Attendance request rejected.");
+    notify[status === "approved" ? "success" : "warning"](status === "approved" ? "Attendance request approved." : "Attendance request rejected.");
     await refetchAttendance();
   };
 
@@ -337,11 +435,11 @@ function AdminDashboard() {
           </div>
           <QuickActionsRow navigate={navigate} pendingLeaveCount={pendingLeaves.length} pendingAttendanceCount={pendingAttendance.length} />
         </div>
-        {message && <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-semibold text-blue-700 dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-300">{message}</div>}
         <TopStatsRow employees={employees} present={present} onLeave={onLeaveCount} absent={absent} newJoiners={newJoiners} pendingCount={pendingCount} />
         <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(340px,1fr)]">
           <div className="flex min-w-0 flex-col gap-6">
             <AttendanceSection analytics={analytics} totalEmployees={employees.length} onLeaveToday={onLeaveToday} />
+            <LeaveBalanceSection employees={employees} />
             <ProjectsSection projects={projects} />
             <PayrollSection summary={payrollSummary} runs={payrollRuns} />
           </div>
@@ -686,6 +784,76 @@ function isCurrentMonth(value) {
 function isLeaveActiveToday(leave) {
   const today = startOfDay(new Date()).getTime();
   return String(leave.status).toLowerCase() === "approved" && startOfDay(leave.startDate).getTime() <= today && startOfDay(leave.endDate).getTime() >= today;
+}
+
+function LeaveBalanceSection({ employees }) {
+  const rows = employees.filter((employee) => String(employee.role || "").toLowerCase() === "employee");
+  return (
+    <Card className="p-5">
+      <SectionHeader title="Employee Leave Balances" description="Current Casual Leave and Medical Leave balances after monthly accrual and carry-forward." />
+      <div className="mt-5 grid max-h-[32rem] gap-3 overflow-y-auto pr-1 sm:grid-cols-2 xl:grid-cols-3">
+        {rows.map((employee) => {
+          const balance = employee.leaveBalance || {};
+          return (
+            <div key={employee._id} className="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
+              <p className="truncate text-sm font-semibold text-slate-950 dark:text-white">{employee.name || "Employee"}</p>
+              <p className="mt-1 truncate text-xs text-slate-400">{employee.department || "Team"}</p>
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                <MiniStat label="Casual Leave" value={`${Number(balance.casual || 0)} day(s)`} />
+                <MiniStat label="Medical Leave" value={`${Number(balance.medical ?? balance.sick ?? 0)} day(s)`} />
+              </div>
+            </div>
+          );
+        })}
+        {!rows.length && <div className="sm:col-span-2 xl:col-span-3"><EmptyState icon={UserPlus} title="No employee balances available" /></div>}
+      </div>
+    </Card>
+  );
+}
+
+function buildEmployeeHolidayCalendar(monthlyCalendar = [], holidays = []) {
+  const holidayMap = new Map(holidays.map((holiday) => [dashboardHolidayDateKey(holiday.date), holiday]));
+  const firstDate = monthlyCalendar[0]?.date ? new Date(monthlyCalendar[0].date) : new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+  const days = Array.from({ length: firstDate.getDay() }, (_, index) => ({ key: `blank-${index}`, blank: true }));
+
+  monthlyCalendar.forEach((item) => {
+    const date = new Date(item.date);
+    const holiday = holidayMap.get(dashboardDateKey(date));
+    days.push({
+      ...item,
+      key: dashboardDateKey(date),
+      date,
+      isToday: dashboardDateKey(date) === dashboardDateKey(new Date()),
+      isHoliday: Boolean(item.isHoliday || holiday),
+      holidayName: item.holidayName || holiday?.name || ""
+    });
+  });
+
+  return days;
+}
+
+function getUpcomingHolidays(holidays = []) {
+  const today = startOfDay(new Date());
+  return [...holidays]
+    .filter((holiday) => !holiday.isWeekend && String(holiday.type || "").toLowerCase() !== "weekend")
+    .filter((holiday) => parseDashboardHolidayDate(holiday.date) >= today)
+    .sort((a, b) => dashboardHolidayDateKey(a.date).localeCompare(dashboardHolidayDateKey(b.date)));
+}
+
+function dashboardHolidayDateKey(value) {
+  const match = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (match) return `${match[1]}-${match[2]}-${match[3]}`;
+  return dashboardDateKey(value);
+}
+
+function parseDashboardHolidayDate(value) {
+  const [year, month, day] = dashboardHolidayDateKey(value).split("-").map(Number);
+  return new Date(year, month - 1, day);
+}
+
+function dashboardDateKey(value) {
+  const date = new Date(value);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
 function startOfDay(value) {

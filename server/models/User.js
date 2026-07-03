@@ -1,9 +1,14 @@
 import mongoose from "mongoose";
 
 const leaveBalanceSchema = new mongoose.Schema({
-  paid: { type: Number, default: 18 },
-  sick: { type: Number, default: 10 },
-  casual: { type: Number, default: 7 }
+  paid: { type: Number, default: 0 },
+  sick: { type: Number, default: 0 },
+  casual: { type: Number, default: 0 }
+}, { _id: false });
+
+const leaveAccrualSchema = new mongoose.Schema({
+  lastAccruedMonth: { type: String, default: "", trim: true },
+  initializedAt: { type: Date, default: null }
 }, { _id: false });
 
 const faceProfileSchema = new mongoose.Schema({
@@ -85,6 +90,7 @@ const schema = new mongoose.Schema({
   emergencyContact: { type: emergencyContactSchema, default: () => ({}) },
   appreciation: { type: String, default: "", trim: true },
   leaveBalance: { type: leaveBalanceSchema, default: () => ({}) },
+  leaveAccrual: { type: leaveAccrualSchema, default: () => ({}) },
   faceProfile: { type: faceProfileSchema, default: () => ({}) },
   webAuthnCredentials: [webAuthnCredentialSchema],
   webAuthnChallenge: { type: String, default: "" },

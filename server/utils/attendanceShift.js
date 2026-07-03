@@ -75,3 +75,15 @@ export const getShiftDayRange = (value = new Date(), shiftDetails = "") => {
   end.setDate(end.getDate() + 1);
   return { start: date, end };
 };
+
+export const getShiftBoundsForDay = (shiftDay = new Date(), shiftDetails = "") => {
+  const shift = getAttendanceShift(shiftDetails);
+  const start = new Date(shiftDay);
+  start.setHours(Math.floor(shift.startMinutes / 60), shift.startMinutes % 60, 0, 0);
+
+  const end = new Date(shiftDay);
+  end.setHours(Math.floor(shift.endMinutes / 60), shift.endMinutes % 60, 0, 0);
+  if (shift.endMinutes <= shift.startMinutes) end.setDate(end.getDate() + 1);
+
+  return { start, end };
+};

@@ -25,7 +25,7 @@ const schema = new mongoose.Schema({
   holidayDates: [{ type: Date }],
   status: {
     type: String,
-    enum: ["pending", "approved", "rejected"],
+    enum: ["pending", "approved", "rejected", "cancelled"],
     default: "pending"
   },
   autoApproved: { type: Boolean, default: false },
@@ -35,7 +35,10 @@ const schema = new mongoose.Schema({
     ref: "User",
     default: null
   },
-  approvedAt: { type: Date, default: null }
+  approvedAt: { type: Date, default: null },
+  balancePolicyVersion: { type: Number, default: 0 },
+  balanceDeductedFrom: { type: String, enum: ["casual", "sick", ""], default: "" },
+  balanceDeductedDays: { type: Number, default: 0, min: 0 }
 }, { timestamps: true });
 
 schema.index({ employee: 1, status: 1, startDate: -1 });

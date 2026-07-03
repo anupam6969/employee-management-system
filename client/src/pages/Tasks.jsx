@@ -11,22 +11,21 @@ import Card, { SectionHeader } from "../components/ui/Card";
 import EmptyState from "../components/ui/EmptyState";
 import Skeleton from "../components/ui/Skeleton";
 import { statusTone } from "../utils/statusTone";
+import { notify } from "../lib/notify";
 
 export default function Tasks() {
   const { user } = useAuth();
   const [projects, setProjects] = useState([]);
   const [loading, setLoading] = useState(true);
   const [completingId, setCompletingId] = useState("");
-  const [message, setMessage] = useState("");
 
   const loadProjects = async () => {
     setLoading(true);
-    setMessage("");
     try {
       const { data } = await api.get("/projects");
       setProjects(data || []);
-    } catch (error) {
-      setMessage(error.response?.data?.message || "Unable to load assigned projects.");
+    } catch {
+      // API errors are surfaced by the global notification interceptor.
     } finally {
       setLoading(false);
     }
@@ -38,9 +37,8 @@ export default function Tasks() {
       if (!active) return;
       setProjects(data || []);
       setLoading(false);
-    }).catch((error) => {
+    }).catch(() => {
       if (!active) return;
-      setMessage(error.response?.data?.message || "Unable to load assigned projects.");
       setLoading(false);
     });
     return () => {
@@ -50,13 +48,12 @@ export default function Tasks() {
 
   const completeProject = async (projectId) => {
     setCompletingId(projectId);
-    setMessage("");
     try {
       const { data } = await api.patch(`/projects/${projectId}/complete`);
       setProjects((current) => current.map((project) => project._id === data._id ? data : project));
-      setMessage("Project marked as completed. Admin has been notified.");
-    } catch (error) {
-      setMessage(error.response?.data?.message || "Unable to mark project as completed.");
+      notify.success("Project marked as completed.");
+    } catch {
+      // API errors are surfaced by the global notification interceptor.
     } finally {
       setCompletingId("");
     }
@@ -79,8 +76,6 @@ export default function Tasks() {
             </Button>
           </div>
         </section>
-
-        {message && <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300">{message}</div>}
 
         <Card className="border-white/70 bg-white/80 p-5 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/80 sm:p-6">
           <SectionHeader eyebrow="Projects" title="Assigned By Admin" description="Only your assigned projects are listed below." actions={<Badge tone="blue">{projects.length} assigned</Badge>} />

@@ -10,6 +10,7 @@ import EmptyState from "../components/ui/EmptyState";
 import Modal from "../components/ui/Modal";
 import Skeleton from "../components/ui/Skeleton";
 import { useAuth } from "../context/AuthContext";
+import { notify } from "../lib/notify";
 
 const tabs = ["Overview", "Employees", "Payroll Runs", "Payslips", "Settings"];
 const inputClass = "h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 outline-none transition focus:border-blue-300 focus:ring-2 focus:ring-blue-100 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100";
@@ -28,7 +29,6 @@ export default function Payroll() {
   const [payslips, setPayslips] = useState([]);
   const [settings, setSettings] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [message, setMessage] = useState("");
   const [employeeFilters, setEmployeeFilters] = useState({ department: "all", status: "all", query: "" });
   const [payslipFilters, setPayslipFilters] = useState({ department: "all", query: "", month: `${year}-${String(month).padStart(2, "0")}` });
   const [editingEmployee, setEditingEmployee] = useState(null);
@@ -56,8 +56,8 @@ export default function Payroll() {
       setPayslips(payslipRes.data || []);
       setSettings(settingsRes.data || null);
       setPayrollCurrency(settingsRes.data?.currency);
-    } catch (error) {
-      setMessage(error.response?.data?.message || "Unable to load payroll data.");
+    } catch {
+      // API errors are surfaced by the global notification interceptor.
     } finally {
       setLoading(false);
     }
@@ -75,14 +75,20 @@ export default function Payroll() {
     const { data } = await api.patch(`/payroll/employees/${editingEmployee._id}`, payload);
     setEmployees((current) => current.map((employee) => employee._id === data._id ? data : employee));
     setEditingEmployee(null);
-    setMessage("Payroll employee details updated.");
+    notify.success("Salary details updated successfully.");
     await loadData();
   };
 
   const runPayroll = async (payload) => {
-    const { data } = await api.post("/payroll/runs", payload);
+    const { data } = await notify.promise(
+      api.post("/payroll/runs", payload, { silentToast: true }),
+      {
+        loading: "Generating payroll...",
+        success: (response) => `Payroll generated for ${response.data.created} employee(s).`,
+        error: (error) => error.response?.data?.message || "Unable to generate payroll."
+      }
+    );
     setRunModalOpen(false);
-    setMessage(`Payroll processed for ${data.created} employee(s).${data.attendanceLocked ? " Attendance locked." : ""}${data.payslipsSent ? " Payslip notifications sent." : ""}`);
     await loadData();
   };
 
@@ -90,7 +96,7 @@ export default function Payroll() {
     const { data } = await api.patch("/payroll/settings", payload);
     setSettings(data);
     setPayrollCurrency(data.currency);
-    setMessage("Payroll settings saved.");
+    notify.success("Payroll settings saved.");
   };
 
   const downloadPdf = async (payslip) => {
@@ -111,13 +117,12 @@ export default function Payroll() {
     <Layout>
       <main className="mx-auto max-w-[1600px] space-y-5">
         <PageHeader title="Payroll Management" actions={activeTab === "Payroll Runs" ? <Button onClick={() => setRunModalOpen(true)} icon={Plus}>Run Payroll</Button> : null} />
-        {message && <div className="rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-semibold text-blue-700 dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-300">{message}</div>}
         <TabBar activeTab={activeTab} setActiveTab={setActiveTab} />
         {loading ? <LoadingGrid /> : (
           <>
             {activeTab === "Overview" && <OverviewTab summary={summary} month={month} year={year} setMonth={setMonth} setYear={setYear} />}
             {activeTab === "Employees" && <EmployeesTab employees={filteredEmployees} payslips={payslips} departments={departments} filters={employeeFilters} setFilters={setEmployeeFilters} month={month} year={year} onEdit={setEditingEmployee} onPayslip={setViewPayslip} />}
-            {activeTab === "Payroll Runs" && <PayrollRunsTab runs={runs} onView={setSelectedRun} onDownload={() => setMessage("Report download queued.")} />}
+            {activeTab === "Payroll Runs" && <PayrollRunsTab runs={runs} onView={setSelectedRun} onDownload={() => notify.info("Report download queued.")} />}
             {activeTab === "Payslips" && <PayslipsTab payslips={filteredPayslips} filters={payslipFilters} setFilters={setPayslipFilters} departments={departments} onView={setViewPayslip} onDownload={downloadPdf} />}
             {activeTab === "Settings" && <SettingsTab settings={settings} onSave={saveSettings} />}
           </>
@@ -134,17 +139,15 @@ export default function Payroll() {
 function EmployeePayroll() {
   const [payslips, setPayslips] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [message, setMessage] = useState("");
   const [selectedPayslip, setSelectedPayslip] = useState(null);
 
   const loadPayslips = async () => {
     setLoading(true);
-    setMessage("");
     try {
       const { data } = await api.get("/payroll/me");
       setPayslips(data || []);
-    } catch (error) {
-      setMessage(error.response?.data?.message || "Unable to load your payroll.");
+    } catch {
+      // API errors are surfaced by the global notification interceptor.
     } finally {
       setLoading(false);
     }
@@ -156,9 +159,8 @@ function EmployeePayroll() {
       if (!active) return;
       setPayslips(data || []);
       setLoading(false);
-    }).catch((error) => {
+    }).catch(() => {
       if (!active) return;
-      setMessage(error.response?.data?.message || "Unable to load your payroll.");
       setLoading(false);
     });
     return () => {
@@ -193,8 +195,6 @@ function EmployeePayroll() {
             </Button>
           </div>
         </section>
-
-        {message && <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300">{message}</div>}
 
         {loading ? <LoadingGrid /> : (
           <>

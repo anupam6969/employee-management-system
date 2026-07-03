@@ -53,6 +53,7 @@ import SmartAttendanceSystem from "../components/SmartAttendanceSystem";
 import api from "../lib/api";
 import { getProfileImageUrl } from "../lib/assetUrl";
 import getSocket from "../lib/socket";
+import { confirmAction, notify } from "../lib/notify";
 import { useAuth } from "../context/AuthContext";
 import { formatDate, formatTime } from "../utils/format";
 import { statusTone } from "../utils/statusTone";
@@ -87,7 +88,6 @@ export default function Attendance() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [message, setMessage] = useState("");
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [departmentFilter, setDepartmentFilter] = useState("all");
@@ -103,6 +103,7 @@ export default function Attendance() {
   const [activityFeed, setActivityFeed] = useState([]);
   const [liveLeaveEmployeeIds, setLiveLeaveEmployeeIds] = useState(() => new Set());
   const clockInWindowOpen = isWithinAssignedShiftWindow(new Date(tick), assignedShift);
+  const requiresClockInApproval = clockInWindowOpen && getShiftLateMinutes(new Date(tick), assignedShift) > 15;
 
   const loadAttendance = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -119,8 +120,8 @@ export default function Attendance() {
         setManualUserId((current) => current || employeesRes.data?.[0]?._id || "");
       }
       setLastRefresh(new Date());
-    } catch (error) {
-      setMessage(error.response?.data?.message || "Unable to load attendance data.");
+    } catch {
+      // API errors are surfaced by the global notification interceptor.
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -279,15 +280,16 @@ export default function Attendance() {
 
   const markAttendance = async (action, userId) => {
     setSubmitting(true);
-    setMessage("");
     try {
       const payload = { action };
       if (userId) payload.userId = userId;
       const { data } = await api.post("/attendance", payload);
       await loadAttendance(true);
-      setMessage(data?.message || (action === "checkin" ? "Clocked in successfully. Attendance is live." : "Clocked out successfully. Work session saved."));
-    } catch (error) {
-      setMessage(error.response?.data?.message || "Attendance action failed.");
+      const successMessage = data?.message || (action === "checkin" ? "Clocked in successfully. Attendance is live." : "Clocked out successfully. Work session saved.");
+      if (data?.record?.approvalStatus === "pending" || data?.attendance?.approvalStatus === "pending") notify.info(successMessage);
+      else notify.success(successMessage);
+    } catch {
+      // API errors are surfaced by the global notification interceptor.
     } finally {
       setSubmitting(false);
     }
@@ -295,18 +297,21 @@ export default function Attendance() {
 
   const approveCorrection = (record) => {
     setApprovedCorrections((current) => new Set(current).add(record._id || record.createdAt));
-    setMessage("Attendance correction marked as approved in the review queue.");
+    notify.success("Attendance correction marked as approved in the review queue.");
   };
 
   const reviewClockInRequest = async (record, decision) => {
+    if (decision === "rejected") {
+      const confirmed = await confirmAction({ title: "Reject clock-in request?", description: "The employee's pending clock-in will be rejected.", confirmLabel: "Reject request" });
+      if (!confirmed) return;
+    }
     setSubmitting(true);
-    setMessage("");
     try {
       await api.patch(`/attendance/${record._id}/review`, { decision });
       await loadAttendance(true);
-      setMessage(decision === "approved" ? "Clock-in request approved." : "Clock-in request rejected.");
-    } catch (error) {
-      setMessage(error.response?.data?.message || "Unable to review clock-in request.");
+      notify[decision === "approved" ? "success" : "warning"](decision === "approved" ? "Clock-in request approved." : "Clock-in request rejected.");
+    } catch {
+      // API errors are surfaced by the global notification interceptor.
     } finally {
       setSubmitting(false);
     }
@@ -349,11 +354,6 @@ export default function Attendance() {
             </div>
           </Motion.section>
 
-          {message && (
-            <Motion.div variants={itemMotion} className="rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-semibold text-blue-700 dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-300">
-              {message}
-            </Motion.div>
-          )}
 
           {loading ? (
             <div className="grid gap-4 md:grid-cols-4">
@@ -390,11 +390,6 @@ export default function Attendance() {
             </div>
           </Motion.section>
 
-          {message && (
-            <Motion.div variants={itemMotion} className="rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-semibold text-blue-700 dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-300">
-              {message}
-            </Motion.div>
-          )}
 
           {loading ? (
             <div className="grid gap-4 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
@@ -411,6 +406,7 @@ export default function Attendance() {
                   progress={workProgress}
                   submitting={submitting}
                   pendingApproval={pendingOwnClockIn}
+                  requiresApproval={requiresClockInApproval}
                   rejectedRequest={rejectedOwnClockIn}
                   clockInWindowOpen={clockInWindowOpen}
                   shiftTiming={currentShiftTiming}
@@ -530,6 +526,7 @@ export default function Attendance() {
                   progress={workProgress}
                   submitting={submitting}
                   pendingApproval={pendingOwnClockIn}
+                  requiresApproval={requiresClockInApproval}
                   rejectedRequest={rejectedOwnClockIn}
                   clockInWindowOpen={clockInWindowOpen}
                   shiftTiming={currentShiftTiming}
@@ -541,11 +538,6 @@ export default function Attendance() {
           </div>
         </Motion.section>
 
-        {message && (
-          <Motion.div variants={itemMotion} className="rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-semibold text-blue-700 dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-300">
-            {message}
-          </Motion.div>
-        )}
 
         <SmartAttendanceSystem onAttendanceMarked={() => loadAttendance(true)} />
 
@@ -843,9 +835,10 @@ function AdminRealtimePanel({ activeCount, completedCount, absentCount, lateCoun
   );
 }
 
-function ClockPanel({ today, clockedIn, workingHours, progress, submitting, pendingApproval, rejectedRequest, clockInWindowOpen, shiftTiming, onClockIn, onClockOut }) {
+function ClockPanel({ today, clockedIn, workingHours, progress, submitting, pendingApproval, rejectedRequest, requiresApproval, clockInWindowOpen, shiftTiming, onClockIn, onClockOut }) {
   const status = getAttendanceStatus(today);
   const statusToneValue = pendingApproval ? "amber" : rejectedRequest ? "rose" : clockedIn ? "emerald" : "slate";
+  const completed = Boolean(today?.checkIn && today?.checkOut);
 
   return (
     <div className="rounded-2xl border border-white/70 bg-white/90 p-5 shadow-soft backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/90">
@@ -854,7 +847,7 @@ function ClockPanel({ today, clockedIn, workingHours, progress, submitting, pend
           <p className="text-sm font-semibold text-slate-500 dark:text-slate-400">Employee Attendance</p>
           <h2 className="mt-1 text-3xl font-bold tracking-tight text-slate-950 dark:text-white">{workingHours}</h2>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            {pendingApproval ? "Clock-in request sent. Waiting for admin approval." : rejectedRequest ? "Clock-in was rejected. You can send a new request." : clockedIn ? "Approved session is live." : clockInWindowOpen ? "Send a clock-in request to admin." : `Clock-in opens during ${shiftTiming}.`}
+            {pendingApproval ? "Clock-in request sent. Waiting for admin approval." : completed ? "This shift's attendance is complete." : rejectedRequest ? "Clock-in was rejected. You can send a new request." : clockedIn ? "Approved session is live." : clockInWindowOpen ? requiresApproval ? "The grace period has ended. Clock-in requires admin approval." : "Clock in now for automatic attendance." : `Clock-in opens during ${shiftTiming}.`}
           </p>
         </div>
         <span className={`relative flex h-14 w-14 items-center justify-center rounded-2xl ${clockedIn ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300" : pendingApproval ? "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300" : rejectedRequest ? "bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300" : "bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300"}`}>
@@ -889,8 +882,8 @@ function ClockPanel({ today, clockedIn, workingHours, progress, submitting, pend
       </div>
 
       <div className="mt-5 grid gap-3 sm:grid-cols-2">
-        <Button disabled={submitting || clockedIn || pendingApproval || !clockInWindowOpen} onClick={onClockIn} icon={LogIn} className="h-14 bg-gradient-to-r from-blue-600 to-blue-700 shadow-blue-500/20">
-          {pendingApproval ? "Pending Approval" : !clockInWindowOpen ? "Outside Shift Hours" : rejectedRequest ? "Request Again" : "Request Clock In"}
+        <Button disabled={submitting || clockedIn || completed || pendingApproval || !clockInWindowOpen} onClick={onClockIn} icon={LogIn} className="h-14 bg-gradient-to-r from-blue-600 to-blue-700 shadow-blue-500/20">
+          {pendingApproval ? "Pending Approval" : completed ? "Shift Completed" : !clockInWindowOpen ? "Outside Shift Hours" : rejectedRequest ? "Request Again" : requiresApproval ? "Request Clock In" : "Clock In"}
         </Button>
         <Button disabled={submitting || !clockedIn} onClick={onClockOut} variant="secondary" icon={LogOut} className="h-14">
           Clock Out
@@ -1018,7 +1011,6 @@ function AdminAttendanceConsole({ employees, adminName }) {
   const [monthlyPeriod, setMonthlyPeriod] = useState(currentMonth);
   const [monthlySummary, setMonthlySummary] = useState(null);
   const [monthlyLoading, setMonthlyLoading] = useState(false);
-  const [notice, setNotice] = useState("");
 
   const departments = useMemo(() => Array.from(new Set(employees.map((employee) => employee.department).filter(Boolean))).sort(), [employees]);
   const monthlyEmployee = useMemo(() => employees.find((employee) => String(employee._id) === String(monthlyEmployeeId)), [employees, monthlyEmployeeId]);
@@ -1046,8 +1038,8 @@ function AdminAttendanceConsole({ employees, adminName }) {
       ]);
       setAttendanceRecords(attendanceRes.data || []);
       setApprovedLeaves(leaveRes.data || []);
-    } catch (error) {
-      setNotice(error.response?.data?.message || "Unable to load attendance overview.");
+    } catch {
+      // API errors are surfaced by the global notification interceptor.
     } finally {
       setAttendanceLoading(false);
     }
@@ -1068,8 +1060,8 @@ function AdminAttendanceConsole({ employees, adminName }) {
       ]);
       setApprovalRequests(data || []);
       setPendingCount((pendingRes.data || []).length);
-    } catch (error) {
-      setNotice(error.response?.data?.message || "Unable to load approval requests.");
+    } catch {
+      // API errors are surfaced by the global notification interceptor.
     } finally {
       setApprovalLoading(false);
     }
@@ -1088,8 +1080,8 @@ function AdminAttendanceConsole({ employees, adminName }) {
         params: { employeeId: monthlyEmployeeId, month, year }
       });
       setMonthlySummary(data || null);
-    } catch (error) {
-      setNotice(error.response?.data?.message || "Unable to load monthly attendance.");
+    } catch {
+      // API errors are surfaced by the global notification interceptor.
     } finally {
       setMonthlyLoading(false);
     }
@@ -1117,13 +1109,12 @@ function AdminAttendanceConsole({ employees, adminName }) {
 
   const updateAttendance = async (row, status) => {
     setUpdatingId(`${row.employee._id}-${status}`);
-    setNotice("");
     try {
       await api.patch(`/attendance/${row.record?._id || row.employee._id}`, { status, date: attendanceDate });
       await loadOverview();
-      setNotice(`${row.employee.name || "Employee"} marked ${status}.`);
-    } catch (error) {
-      setNotice(error.response?.data?.message || "Unable to update attendance.");
+      notify.success(`${row.employee.name || "Employee"} marked ${status}.`);
+    } catch {
+      // API errors are surfaced by the global notification interceptor.
     } finally {
       setUpdatingId("");
     }
@@ -1131,7 +1122,6 @@ function AdminAttendanceConsole({ employees, adminName }) {
 
   const updateApproval = async (request, status, reason = "") => {
     setUpdatingId(`${request._id}-${status}`);
-    setNotice("");
     try {
       await api.patch(`/attendance/approval-requests/${request._id}`, {
         status,
@@ -1143,9 +1133,9 @@ function AdminAttendanceConsole({ employees, adminName }) {
       setRejectionReason("");
       await loadApprovals();
       await loadOverview();
-      setNotice(`Request ${status.toLowerCase()}.`);
-    } catch (error) {
-      setNotice(error.response?.data?.message || "Unable to update approval request.");
+      notify[status === "Approved" ? "success" : "warning"](`Request ${status.toLowerCase()}.`);
+    } catch {
+      // API errors are surfaced by the global notification interceptor.
     } finally {
       setUpdatingId("");
     }
@@ -1153,12 +1143,6 @@ function AdminAttendanceConsole({ employees, adminName }) {
 
   return (
     <div className="space-y-5">
-      {notice && (
-        <div className="rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-semibold text-blue-700 dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-300">
-          {notice}
-        </div>
-      )}
-
       <div className="flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm dark:border-slate-800 dark:bg-slate-900">
         <TabButton active={activeTab === "overview"} onClick={() => setActiveTab("overview")}>Attendance Overview</TabButton>
         <TabButton active={activeTab === "approvals"} onClick={() => setActiveTab("approvals")}>
@@ -2351,6 +2335,13 @@ function isWithinAssignedShiftWindow(value = new Date(), shift = attendanceShift
   const currentMinutes = date.getHours() * 60 + date.getMinutes();
   if (shift.overnight) return currentMinutes >= shift.startMinutes || currentMinutes <= shift.endMinutes;
   return currentMinutes >= shift.startMinutes && currentMinutes <= shift.endMinutes;
+}
+
+function getShiftLateMinutes(value = new Date(), shift = attendanceShifts.day) {
+  const date = new Date(value);
+  let currentMinutes = date.getHours() * 60 + date.getMinutes();
+  if (shift.overnight && currentMinutes <= shift.endMinutes) currentMinutes += 24 * 60;
+  return Math.max(0, currentMinutes - shift.startMinutes);
 }
 
 function normalizeDate(value) {

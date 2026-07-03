@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { useDispatch } from "react-redux";
 import api, { sessionExpiredEvent } from "../lib/api";
 import { clearCredentials, setCredentials } from "../store/authSlice";
+import { notify } from "../lib/notify";
 
 const AuthContext = createContext(null);
 
@@ -37,7 +38,7 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     const bootstrap = async () => {
       try {
-        const { data } = await api.get("/auth/me");
+        const { data } = await api.get("/auth/me", { silentToast: true });
         persistAuth(data);
       } catch {
         clearAuth();
@@ -57,28 +58,32 @@ export function AuthProvider({ children }) {
   const login = useCallback(async (payload) => {
     const { data } = await api.post("/auth/login", payload);
     persistAuth(data.user);
+    notify.success("Login successful.");
     return data.user;
   }, [persistAuth]);
 
   const register = useCallback(async (payload) => {
     const { data } = await api.post("/auth/register", payload);
     persistAuth(data.user);
+    notify.success("Registration successful.");
     return data.user;
   }, [persistAuth]);
 
   const biometricLogin = useCallback(async (payload) => {
     const { data } = await api.post("/biometric/webauthn/login/verify", payload);
     persistAuth(data.user);
+    notify.success("Login successful.");
     return data.user;
   }, [persistAuth]);
 
   const logout = useCallback(async () => {
     try {
-      await api.post("/auth/logout");
+      await api.post("/auth/logout", undefined, { silentToast: true });
     } catch {
       // Local logout should still complete if the session is already expired.
     }
     clearAuth();
+    notify.success("Logged out successfully.");
   }, [clearAuth]);
 
   const value = useMemo(() => ({

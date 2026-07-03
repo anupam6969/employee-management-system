@@ -6,6 +6,7 @@ import { useAuth } from "../context/AuthContext";
 import Button from "../components/ui/Button";
 import Card from "../components/ui/Card";
 import { Input } from "../components/ui/Form";
+import { notify } from "../lib/notify";
 
 const initialForm = {
   employeeId: "",
@@ -16,7 +17,6 @@ export default function Auth({ mode = "login" }) {
   const navigate = useNavigate();
   const { user, login } = useAuth();
   const [form, setForm] = useState(initialForm);
-  const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [loginRole, setLoginRole] = useState("");
 
@@ -29,7 +29,6 @@ export default function Auth({ mode = "login" }) {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
-    setError("");
     setSubmitting(true);
 
     try {
@@ -39,7 +38,7 @@ export default function Auth({ mode = "login" }) {
       const serverData = err.response?.data;
       const serverMessage = serverData?.message || (typeof serverData === "string" ? serverData : "");
       const validationErrors = Array.isArray(serverData?.errors) ? serverData.errors.join(" ") : "";
-      setError(validationErrors || serverMessage || "Unable to continue right now.");
+      notify.error(validationErrors || serverMessage || "Unable to continue right now.");
     } finally {
       setSubmitting(false);
     }
@@ -47,13 +46,11 @@ export default function Auth({ mode = "login" }) {
 
   const chooseLoginRole = (role) => {
     setLoginRole(role);
-    setError("");
     setForm((current) => ({ ...current, employeeId: "", password: "" }));
   };
 
   const resetLoginRole = () => {
     setLoginRole("");
-    setError("");
   };
 
   const roleLabel = loginRole === "admin" ? "Admin" : "Employee";
@@ -133,8 +130,6 @@ export default function Auth({ mode = "login" }) {
               <Input label={`${roleLabel} ID`} name="employeeId" value={form.employeeId} onChange={handleChange} placeholder="Enter your Id" />
               <Input label="Password" name="password" type="password" value={form.password} onChange={handleChange} placeholder="Enter your password" />
             </div>
-
-            {error && <div className="mt-4 rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-600 dark:bg-red-500/10 dark:text-red-300">{error}</div>}
 
             <Button type="submit" disabled={submitting} className="mt-6 w-full">
               {submitting ? "Please wait..." : "Login"}

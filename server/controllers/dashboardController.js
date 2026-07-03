@@ -7,7 +7,8 @@ import Report from "../models/Report.js";
 import Document from "../models/Document.js";
 import Payroll from "../models/Payroll.js";
 import Feedback from "../models/Feedback.js";
-import { getProfileCompletion, normalizeLeaveBalance } from "../utils/employeeProfile.js";
+import { getProfileCompletion } from "../utils/employeeProfile.js";
+import { ensureMonthlyLeaveAccrual, serializeMonthlyLeaveBalance } from "../services/leaveAccrualService.js";
 
 export const getDashboardSummary = async (req, res) => {
   const today = startOfDay();
@@ -105,6 +106,7 @@ export const getDashboardSummary = async (req, res) => {
 };
 
 export const getEmployeeDashboardSummary = async (req, res) => {
+  await ensureMonthlyLeaveAccrual(req.user.id);
   const today = startOfDay();
   const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
   const monthEnd = new Date(today.getFullYear(), today.getMonth() + 1, 0);
@@ -204,9 +206,8 @@ export const getEmployeeDashboardSummary = async (req, res) => {
     });
   });
 
-  const leaveBalance = normalizeLeaveBalance(employee.leaveBalance);
-  const totalLeavesLeft = Object.values(leaveBalance)
-    .reduce((sum, value) => sum + Number(value || 0), 0);
+  const leaveBalance = serializeMonthlyLeaveBalance(employee.leaveBalance);
+  const totalLeavesLeft = leaveBalance.casual + leaveBalance.medical;
 
   res.json({
     user: {

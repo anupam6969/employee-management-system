@@ -1,7 +1,9 @@
 import Leave from "../models/Leave.js";
 import User from "../models/User.js";
 import { calculateLeaveDays } from "../utils/leaveUtils.js";
-import { normalizeLeaveBalance } from "../utils/employeeProfile.js";
+import { ensureMonthlyLeaveAccrual, serializeMonthlyLeaveBalance } from "../services/leaveAccrualService.js";
+
+const ALLOWED_EMPLOYEE_LEAVE_TYPES = ["casual", "medical", "emergency"];
 
 const POPULATE_EMPLOYEE = {
   path: "employee",
@@ -24,17 +26,24 @@ const ensureDateRange = (startDate, endDate) => {
 };
 
 const getBalanceKey = (leaveType) => {
-  if (leaveType === "earned") return "paid";
   if (leaveType === "medical") return "sick";
-  if (leaveType === "emergency") return "casual";
-  return leaveType;
+  if (leaveType === "casual") return "casual";
+  return null;
+};
+
+const getLegacyBalanceKey = (leaveType) => {
+  if (leaveType === "earned" || leaveType === "paid") return "paid";
+  if (leaveType === "medical" || leaveType === "sick") return "sick";
+  if (leaveType === "emergency" || leaveType === "casual") return "casual";
+  return null;
 };
 
 const applyBalanceDeduction = async (employeeId, leaveType, days) => {
   if (days <= 0) return null;
-  if (leaveType === "unpaid") return null;
 
   const balanceKey = getBalanceKey(leaveType);
+  if (!balanceKey) return { balanceKey: "", deductedDays: 0 };
+  await ensureMonthlyLeaveAccrual(employeeId);
   const employee = await User.findOneAndUpdate(
     { _id: employeeId, [`leaveBalance.${balanceKey}`]: { $gte: days } },
     { $inc: { [`leaveBalance.${balanceKey}`]: -days } },
@@ -45,13 +54,12 @@ const applyBalanceDeduction = async (employeeId, leaveType, days) => {
     return { error: `Insufficient ${leaveType} leave balance` };
   }
 
-  return employee.leaveBalance;
+  return { leaveBalance: employee.leaveBalance, balanceKey, deductedDays: days };
 };
 
-const restoreBalance = async (employeeId, leaveType, days) => {
+const restoreBalance = async (employeeId, balanceKey, days) => {
   if (days <= 0) return;
-  if (leaveType === "unpaid") return;
-  const balanceKey = getBalanceKey(leaveType);
+  if (!balanceKey) return;
 
   await User.findByIdAndUpdate(employeeId, {
     $inc: {
@@ -95,19 +103,21 @@ export const getLeaveRequests = async (req, res) => {
 export const getLeaveBalance = async (req, res) => {
   const employeeId =
     req.user.role === "admin" && req.query.userId ? req.query.userId : req.user.id;
-  const employee = await User.findById(employeeId).select("name leaveBalance");
+  await ensureMonthlyLeaveAccrual(employeeId);
+  const employee = await User.findById(employeeId).select("name leaveBalance leaveAccrual");
 
   if (!employee) {
     return res.status(404).json({ message: "Employee not found" });
   }
 
-  const leaveBalance = normalizeLeaveBalance(employee.leaveBalance);
+  const leaveBalance = serializeMonthlyLeaveBalance(employee.leaveBalance);
 
   res.json({
     employeeId,
     employeeName: employee.name,
     leaveBalance,
-    totalLeaveBalance: Object.values(leaveBalance).reduce((sum, value) => sum + Number(value || 0), 0)
+    totalLeaveBalance: leaveBalance.casual + leaveBalance.medical,
+    lastAccruedMonth: employee.leaveAccrual?.lastAccruedMonth || ""
   });
 };
 
@@ -119,12 +129,17 @@ export const applyLeave = async (req, res) => {
   }
 
   const { leaveType, startDate, endDate, reason = "", emergencyContact = "", medicalDocuments = [] } = req.body;
+  const normalizedLeaveType = String(leaveType || "").trim().toLowerCase();
+  if (!ALLOWED_EMPLOYEE_LEAVE_TYPES.includes(normalizedLeaveType)) {
+    return res.status(400).json({ message: "Leave type must be Casual Leave, Medical Leave, or Emergency Leave" });
+  }
   const range = ensureDateRange(startDate, endDate);
 
   if (range.error) {
     return res.status(400).json({ message: range.error });
   }
 
+  await ensureMonthlyLeaveAccrual(req.user.id);
   const employee = await User.findById(req.user.id).select("leaveBalance");
 
   if (!employee) {
@@ -135,19 +150,19 @@ export const applyLeave = async (req, res) => {
   const autoApproved = days === 0;
 
   if (!autoApproved) {
-    const balanceKey = getBalanceKey(leaveType);
-    const available = employee.leaveBalance?.[balanceKey] ?? 0;
+    const balanceKey = getBalanceKey(normalizedLeaveType);
+    const available = balanceKey ? employee.leaveBalance?.[balanceKey] ?? 0 : Number.POSITIVE_INFINITY;
 
     if (available < days) {
       return res.status(400).json({
-        message: `Only ${available} ${leaveType} leave day(s) available`
+        message: `Only ${available} ${normalizedLeaveType} leave day(s) available`
       });
     }
   }
 
   const leave = await Leave.create({
     employee: req.user.id,
-    leaveType,
+    leaveType: normalizedLeaveType,
     startDate: range.start,
     endDate: range.end,
     reason,
@@ -159,6 +174,7 @@ export const applyLeave = async (req, res) => {
     autoApproved,
     approvedBy: autoApproved ? req.user.id : null,
     approvedAt: autoApproved ? new Date() : null,
+    balancePolicyVersion: 2,
     adminComment: autoApproved ? "Automatically approved because selected dates are holidays." : ""
   });
 
@@ -186,6 +202,10 @@ export const updateLeaveStatus = async (req, res) => {
     return res.status(404).json({ message: "Leave request not found" });
   }
 
+  if (leave.status === "cancelled") {
+    return res.status(409).json({ message: "Cancelled leave requests cannot be reviewed" });
+  }
+
   if (leave.status === status) {
     const hydrated = await Leave.findById(leave._id)
       .populate(POPULATE_EMPLOYEE)
@@ -194,7 +214,11 @@ export const updateLeaveStatus = async (req, res) => {
   }
 
   if (leave.status === "approved" && status === "rejected") {
-    await restoreBalance(leave.employee, leave.leaveType, leave.days);
+    const balanceKey = leave.balancePolicyVersion >= 2 ? leave.balanceDeductedFrom : getLegacyBalanceKey(leave.leaveType);
+    const deductedDays = leave.balancePolicyVersion >= 2 ? leave.balanceDeductedDays : leave.days;
+    await restoreBalance(leave.employee, balanceKey, deductedDays);
+    leave.balanceDeductedFrom = "";
+    leave.balanceDeductedDays = 0;
   }
 
   if (leave.status !== "approved" && status === "approved") {
@@ -203,12 +227,44 @@ export const updateLeaveStatus = async (req, res) => {
     if (deductionResult?.error) {
       return res.status(400).json({ message: deductionResult.error });
     }
+    leave.balancePolicyVersion = 2;
+    leave.balanceDeductedFrom = deductionResult?.balanceKey || "";
+    leave.balanceDeductedDays = deductionResult?.deductedDays || 0;
   }
 
   leave.status = status;
   leave.adminComment = status === "rejected" ? rejectionReason || adminComment : adminComment;
   leave.approvedBy = req.user.id;
   leave.approvedAt = req.body.approvedAt ? new Date(req.body.approvedAt) : new Date();
+  await leave.save();
+
+  const hydrated = await Leave.findById(leave._id)
+    .populate(POPULATE_EMPLOYEE)
+    .populate({ path: "approvedBy", select: "name email" });
+  emitLeaveAttendanceEvent(req, hydrated);
+  res.json(hydrated);
+};
+
+export const cancelLeave = async (req, res) => {
+  const leave = await Leave.findById(req.params.id);
+  if (!leave) return res.status(404).json({ message: "Leave request not found" });
+
+  const isAdmin = req.user.role === "admin";
+  if (!isAdmin && String(leave.employee) !== String(req.user.id)) {
+    return res.status(403).json({ message: "Access denied" });
+  }
+  if (leave.status === "cancelled") return res.status(409).json({ message: "Leave request is already cancelled" });
+
+  if (leave.status === "approved") {
+    const balanceKey = leave.balancePolicyVersion >= 2 ? leave.balanceDeductedFrom : getLegacyBalanceKey(leave.leaveType);
+    const deductedDays = leave.balancePolicyVersion >= 2 ? leave.balanceDeductedDays : leave.days;
+    await restoreBalance(leave.employee, balanceKey, deductedDays);
+  }
+
+  leave.status = "cancelled";
+  leave.balanceDeductedFrom = "";
+  leave.balanceDeductedDays = 0;
+  leave.adminComment = req.body.reason || "Leave request cancelled";
   await leave.save();
 
   const hydrated = await Leave.findById(leave._id)
@@ -246,7 +302,7 @@ const buildLeaveQuery = (req, base = {}) => {
   const status = String(req.query.status || "").trim().toLowerCase();
   const type = normalizeLeaveType(req.query.type || req.query.leaveType);
 
-  if (["pending", "approved", "rejected"].includes(status)) query.status = status;
+  if (["pending", "approved", "rejected", "cancelled"].includes(status)) query.status = status;
   if (type) query.leaveType = type === "earned" ? { $in: ["earned", "paid"] } : type;
 
   if (req.query.from || req.query.to) {

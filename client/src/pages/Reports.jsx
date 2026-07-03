@@ -12,6 +12,7 @@ import EmptyState from "../components/ui/EmptyState";
 import Skeleton from "../components/ui/Skeleton";
 import { Input, Textarea } from "../components/ui/Form";
 import { statusTone } from "../utils/statusTone";
+import { notify } from "../lib/notify";
 
 const emptyReport = { title: "", task: "", description: "" };
 
@@ -33,7 +34,6 @@ export default function Reports() {
   const [submitting, setSubmitting] = useState(false);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
-  const [message, setMessage] = useState("");
 
   const loadReports = async () => {
     setLoading(true);
@@ -75,17 +75,16 @@ export default function Reports() {
   const handleSubmit = async (event) => {
     event.preventDefault();
     setSubmitting(true);
-    setMessage("");
     try {
       await api.post("/reports", {
         ...form,
         submittedBy: user?.name
       });
       setForm(emptyReport);
-      setMessage("Report submitted successfully.");
+      notify.success("Report submitted successfully.");
       await loadReports();
-    } catch (error) {
-      setMessage(error.response?.data?.message || "Unable to submit report.");
+    } catch {
+      // API errors are surfaced by the global notification interceptor.
     } finally {
       setSubmitting(false);
     }
@@ -113,12 +112,6 @@ export default function Reports() {
             </div>
           </div>
         </Motion.section>
-
-        {message && (
-          <Motion.div variants={itemMotion} className="rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-medium text-blue-700 dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-300">
-            {message}
-          </Motion.div>
-        )}
 
         <Motion.section variants={itemMotion} className="grid gap-6 xl:grid-cols-[0.78fr_1.22fr]">
           <Card className="border-white/70 bg-white/80 p-5 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/80 sm:p-6">

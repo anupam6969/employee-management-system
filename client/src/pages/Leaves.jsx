@@ -18,7 +18,6 @@ import {
 } from "recharts";
 import {
   AlertCircle,
-  ArrowRight,
   CalendarCheck,
   CalendarDays,
   Check,
@@ -54,9 +53,10 @@ import { Input, Select, Textarea } from "../components/ui/Form";
 import { statusTone } from "../utils/statusTone";
 import Modal from "../components/ui/Modal";
 import getSocket from "../lib/socket";
+import { confirmAction, notify } from "../lib/notify";
 
 const initialForm = {
-  leaveType: "paid",
+  leaveType: "casual",
   startDate: "",
   endDate: "",
   reason: "",
@@ -81,13 +81,11 @@ export default function Leaves() {
   const [form, setForm] = useState(initialForm);
   const [submitting, setSubmitting] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [step, setStep] = useState(1);
   const [query] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState("all");
   const [departmentFilter, setDepartmentFilter] = useState("all");
   const [dateFilter] = useState("");
-  const [message, setMessage] = useState("");
   const [selectedLeave, setSelectedLeave] = useState(null);
   const [adminComment, setAdminComment] = useState("");
   const [activeTab, setActiveTab] = useState("overview");
@@ -163,7 +161,7 @@ export default function Leaves() {
         setSelectedLeave((current) => current?._id === event.leave._id ? event.leave : current);
       }
 
-      setMessage(event?.message || "Leave workflow updated in real time.");
+      notify.info(event?.message || "Leave workflow updated in real time.");
 
       if (!isAdmin) {
         const eventEmployeeId = String(event?.employee?._id || event?.employee?.id || event?.leave?.employee?._id || event?.leave?.employee || "");
@@ -197,10 +195,13 @@ export default function Leaves() {
   const approvedLeaves = leaves.filter((leave) => leave.status === "approved");
   const rejectedLeaves = leaves.filter((leave) => leave.status === "rejected");
   const displayHolidays = useMemo(() => mergeHolidayData(holidays), [holidays]);
-  const upcomingHolidays = displayHolidays.filter((holiday) => new Date(holiday.date) >= startOfToday()).slice(0, 6);
+  const upcomingHolidays = displayHolidays
+    .filter((holiday) => !holiday.isWeekend && String(holiday.type || "").toLowerCase() !== "weekend")
+    .filter((holiday) => new Date(holiday.date) >= startOfToday())
+    .slice(0, 6);
   const employeesOnLeave = approvedLeaves.filter((leave) => isDateInRange(new Date(), leave.startDate, leave.endDate));
   const departments = useMemo(() => Array.from(new Set(leaves.map((leave) => leave.employee?.department).filter(Boolean))), [leaves]);
-  const leaveTypes = ["paid", "sick", "casual", "medical", "emergency"];
+  const leaveTypes = ["casual", "medical", "emergency"];
   const filteredLeaves = useMemo(() => {
     const term = query.trim().toLowerCase();
     return leaves.filter((leave) => {
@@ -223,28 +224,21 @@ export default function Leaves() {
     });
   }, [leaves, query, statusFilter, typeFilter, departmentFilter, dateFilter]);
 
-  const totalBalance = Object.values(balance || {}).reduce((sum, value) => sum + Number(value || 0), 0);
+  const totalBalance = Number(balance?.casual || 0) + Number(balance?.medical || 0);
   const requestedDays = getRequestedDays(form.startDate, form.endDate);
   const calendarDays = buildLeaveCalendar(leaves, displayHolidays);
   const balanceChart = buildBalanceChart(balance);
 
   const handleApply = async (event) => {
     event.preventDefault();
-    if (step < 3) {
-      setStep((value) => value + 1);
-      return;
-    }
-
     setSubmitting(true);
-    setMessage("");
     try {
       await api.post("/leaves", form);
       setForm(initialForm);
-      setStep(1);
-      setMessage("Leave request submitted. Your approval timeline is now live.");
+      notify.success(form.leaveType === "emergency" ? "Emergency leave request submitted." : "Leave request submitted successfully.");
       await loadData();
-    } catch (error) {
-      setMessage(error.response?.data?.message || "Unable to submit leave request.");
+    } catch {
+      // API errors are surfaced by the global notification interceptor.
     } finally {
       setSubmitting(false);
     }
@@ -252,13 +246,30 @@ export default function Leaves() {
 
   const handleStatusChange = async (leaveId, status, comment = adminComment) => {
     if (!isAdmin) return;
-    setMessage("");
+    if (status === "rejected") {
+      const confirmed = await confirmAction({ title: "Reject leave request?", description: "The request will be rejected and its balance restored when applicable.", confirmLabel: "Reject leave" });
+      if (!confirmed) return;
+    }
     const { data } = await api.patch(`/leaves/${leaveId}/status`, { status, adminComment: comment });
     setLeaves((current) => upsertLeave(current, data));
     setSelectedLeave((current) => current?._id === leaveId ? data : current);
     setAdminComment("");
-    setMessage(status === "approved" ? "Leave request approved." : "Leave request rejected.");
+    notify[status === "approved" ? "success" : "warning"](status === "approved" ? "Leave request approved." : "Leave request rejected.");
     await loadData();
+  };
+
+  const handleCancelLeave = async (leaveId) => {
+    const confirmed = await confirmAction({ title: "Cancel leave request?", description: "The request will be cancelled and its balance restored when applicable.", confirmLabel: "Cancel leave" });
+    if (!confirmed) return;
+    try {
+      const { data } = await api.patch(`/leaves/${leaveId}/cancel`, {});
+      setLeaves((current) => upsertLeave(current, data));
+      setSelectedLeave(data);
+      notify.info("Leave request cancelled.");
+      await loadData();
+    } catch {
+      // API errors are surfaced by the global notification interceptor.
+    }
   };
 
   if (!isAdmin) {
@@ -272,15 +283,13 @@ export default function Leaves() {
         totalBalance={totalBalance}
         form={form}
         setForm={setForm}
-        step={step}
-        setStep={setStep}
         requestedDays={requestedDays}
         submitting={submitting}
         loading={loading}
-        message={message}
         selectedLeave={selectedLeave}
         setSelectedLeave={setSelectedLeave}
         onSubmit={handleApply}
+        onCancel={handleCancelLeave}
       />
     );
   }
@@ -289,12 +298,6 @@ export default function Leaves() {
     <Layout>
       <Motion.div variants={pageMotion} initial="hidden" animate="visible" className="leave-page mx-auto max-w-[1600px] space-y-5">
         <PageHeader title="Leave Management" />
-        {message && (
-          <Motion.div variants={itemMotion} className="rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-medium text-blue-700 dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-300">
-            {message}
-          </Motion.div>
-        )}
-
         {loading ? (
           <div className="grid gap-[14px] md:grid-cols-5">
             {Array.from({ length: 5 }).map((_, index) => <Skeleton key={index} className="h-32" />)}
@@ -363,15 +366,13 @@ function EmployeeLeaveWorkspace({
   totalBalance,
   form,
   setForm,
-  step,
-  setStep,
   requestedDays,
   submitting,
   loading,
-  message,
   selectedLeave,
   setSelectedLeave,
-  onSubmit
+  onSubmit,
+  onCancel
 }) {
   const [tab, setTab] = useState("overview");
   const pending = leaves.filter((leave) => leave.status === "pending").length;
@@ -396,12 +397,6 @@ function EmployeeLeaveWorkspace({
           </div>
         </Motion.section>
 
-        {message && (
-          <Motion.div variants={itemMotion} className="rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-medium text-blue-700 dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-300">
-            {message}
-          </Motion.div>
-        )}
-
         {loading ? (
           <div className="grid gap-4 md:grid-cols-4">
             {Array.from({ length: 4 }).map((_, index) => <Skeleton key={index} className="h-32" />)}
@@ -418,11 +413,11 @@ function EmployeeLeaveWorkspace({
         <EmployeeLeaveTabs tab={tab} setTab={setTab} pending={pending} />
 
         {tab === "overview" && (
-          <div className="grid gap-6 xl:grid-cols-[0.9fr_1.1fr]">
-            <Card className="p-5 sm:p-6">
-              <ApplyLeaveCard form={form} setForm={setForm} step={step} setStep={setStep} requestedDays={requestedDays} submitting={submitting} onSubmit={onSubmit} />
+          <div className="grid items-stretch gap-6 xl:grid-cols-[0.9fr_1.1fr]">
+            <Card className="h-full p-5 sm:p-6">
+              <ApplyLeaveCard form={form} setForm={setForm} requestedDays={requestedDays} submitting={submitting} onSubmit={onSubmit} />
             </Card>
-            <div className="space-y-6">
+            <div className="flex h-full flex-col gap-6">
               <Card className="p-5 sm:p-6">
                 <SectionHeader eyebrow="Balance" title="My Leave Balance" description="Available leave days by category." actions={<Badge tone="blue">{totalBalance} days total</Badge>} />
                 <div className="mt-5 grid gap-3 md:grid-cols-3">
@@ -448,7 +443,7 @@ function EmployeeLeaveWorkspace({
           </Card>
         )}
 
-        <LeaveDetailsDrawer leave={selectedLeave} onClose={() => setSelectedLeave(null)} isAdmin={false} />
+        <LeaveDetailsDrawer leave={selectedLeave} onClose={() => setSelectedLeave(null)} onCancel={onCancel} isAdmin={false} />
       </Motion.div>
     </Layout>
   );
@@ -480,61 +475,46 @@ function EmployeeLeaveTabs({ tab, setTab, pending }) {
 
 function UpcomingHolidayList({ holidays }) {
   return (
-    <Card className="p-5 sm:p-6">
+    <Card className="flex-1 p-5 sm:p-6">
       <SectionHeader eyebrow="Upcoming" title="Holidays" description="Upcoming company and national holidays." />
       <div className="mt-4 grid gap-3 md:grid-cols-2">
-        {holidays.map((holiday) => <div key={holiday._id} className="rounded-xl border border-slate-200 p-3 dark:border-slate-800"><p className="font-semibold text-slate-950 dark:text-white">{holiday.name}</p><p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{formatDate(holiday.date)}</p></div>)}
+        {holidays.map((holiday) => <div key={holiday._id} className="rounded-xl border border-slate-200 p-3 dark:border-slate-800"><p className="font-semibold text-slate-950 dark:text-white">{holiday.name}</p><p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{formatDate(holiday.date)}</p><Badge tone="blue" className="mt-2">{holiday.type || (holiday.isNationalHoliday ? "National" : "Regional")}</Badge></div>)}
         {!holidays.length && <EmptyState icon={CalendarDays} title="No upcoming holidays" />}
       </div>
     </Card>
   );
 }
 
-function ApplyLeaveCard({ form, setForm, step, setStep, requestedDays, submitting, onSubmit }) {
+function ApplyLeaveCard({ form, setForm, requestedDays, submitting, onSubmit }) {
   return (
-    <form onSubmit={onSubmit}>
-      <SectionHeader eyebrow="Apply" title="Multi-step Leave Request" description="A guided request flow that keeps dates, policy context, and confirmation separate." />
-      <StepIndicator step={step} />
+    <form onSubmit={onSubmit} className="flex h-full flex-col">
+      <SectionHeader eyebrow="Apply" title="Apply Leave" description="Complete your leave details and submit the request for approval." />
 
-      <div className="mt-6 min-h-[300px]">
-        {step === 1 && (
-          <Motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
-            <Select label="Leave Type" value={form.leaveType} onChange={(event) => setForm({ ...form, leaveType: event.target.value })}>
-              <option value="paid">Paid Leave</option>
-              <option value="sick">Sick Leave</option>
-              <option value="casual">Casual Leave</option>
-              <option value="medical">Medical Leave (uses sick balance)</option>
-              <option value="emergency">Emergency Leave (uses casual balance)</option>
-            </Select>
-            <InfoPanel icon={Plane} title="Choose the right leave type" detail="Balances are checked by the backend when the request is submitted." />
-          </Motion.div>
-        )}
-
-        {step === 2 && (
-          <Motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
-            <div className="grid gap-4 md:grid-cols-2">
-              <Input label="Start Date" type="date" value={form.startDate} onChange={(event) => setForm({ ...form, startDate: event.target.value })} />
-              <Input label="End Date" type="date" value={form.endDate} onChange={(event) => setForm({ ...form, endDate: event.target.value })} />
-            </div>
-            <InfoPanel icon={CalendarDays} title={`${requestedDays || 0} requested day(s)`} detail="Holiday-only requests can be auto-approved by the backend policy." />
-          </Motion.div>
-        )}
-
-        {step === 3 && (
-          <Motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
-            <Textarea label="Reason" value={form.reason} onChange={(event) => setForm({ ...form, reason: event.target.value })} />
-            <Input label="Emergency Contact" required={false} value={form.emergencyContact} onChange={(event) => setForm({ ...form, emergencyContact: event.target.value })} placeholder="Name and phone number" />
-            <ReviewBox form={form} requestedDays={requestedDays} />
-          </Motion.div>
-        )}
+      <div className="mt-6 grid gap-5 md:grid-cols-2">
+        <div className="md:col-span-2">
+          <Select label="Leave Type" value={form.leaveType} onChange={(event) => setForm({ ...form, leaveType: event.target.value })}>
+            <option value="casual">Casual Leave</option>
+            <option value="medical">Medical Leave</option>
+            <option value="emergency">Emergency Leave</option>
+          </Select>
+        </div>
+        <Input label="From Date" type="date" value={form.startDate} onChange={(event) => setForm({ ...form, startDate: event.target.value })} />
+        <Input label="To Date" type="date" value={form.endDate} onChange={(event) => setForm({ ...form, endDate: event.target.value })} />
+        <div className="md:col-span-2">
+          <Textarea label="Reason" value={form.reason} onChange={(event) => setForm({ ...form, reason: event.target.value })} />
+        </div>
+        <div className="md:col-span-2">
+          <Input label="Emergency Contact" required={false} value={form.emergencyContact} onChange={(event) => setForm({ ...form, emergencyContact: event.target.value })} placeholder="Name and phone number" />
+        </div>
+        <div className="md:col-span-2 grid gap-3 lg:grid-cols-2">
+          <InfoPanel icon={Plane} title="Monthly leave policy" detail="CL and ML use their carried-forward balances. Emergency Leave remains separate and does not consume them." />
+          <InfoPanel icon={CalendarDays} title={`${requestedDays || 0} requested day(s)`} detail="Holiday-only requests can be auto-approved by the backend policy." />
+        </div>
       </div>
 
-      <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-        <Button type="button" variant="outline" disabled={step === 1 || submitting} onClick={() => setStep((value) => Math.max(1, value - 1))} className="sm:flex-1">
-          Back
-        </Button>
-        <Button type="submit" disabled={submitting} className="sm:flex-1" icon={step === 3 ? Check : ArrowRight}>
-          {step === 3 ? submitting ? "Submitting..." : "Submit Request" : "Continue"}
+      <div className="mt-auto pt-6">
+        <Button type="submit" disabled={submitting} className="w-full" icon={Check}>
+          {submitting ? "Submitting..." : "Submit Leave Request"}
         </Button>
       </div>
     </form>
@@ -608,7 +588,7 @@ function TabBar({ activeTab, setActiveTab, pendingCount }) {
 }
 
 function LeaveRequestFilters({ statusFilter, setStatusFilter, typeFilter, setTypeFilter, departmentFilter, setDepartmentFilter, departments, leaveTypes, isAdmin }) {
-  const statuses = ["all", "pending", "approved", "rejected"];
+  const statuses = ["all", "pending", "approved", "rejected", "cancelled"];
 
   return (
     <div className="grid gap-3 lg:grid-cols-[minmax(260px,1fr)_220px_220px]">
@@ -675,23 +655,6 @@ function CurrentLeaveList({ leaves }) {
   );
 }
 
-function StepIndicator({ step }) {
-  const steps = ["Type", "Dates", "Review"];
-  return (
-    <div className="mt-6 grid grid-cols-3 gap-2">
-      {steps.map((label, index) => {
-        const active = step >= index + 1;
-        return (
-          <div key={label} className={`rounded-2xl border px-3 py-3 ${active ? "border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-300" : "border-slate-200 bg-slate-50 text-slate-400 dark:border-slate-800 dark:bg-slate-950"}`}>
-            <p className="text-xs font-semibold uppercase tracking-[0.14em]">Step {index + 1}</p>
-            <p className="mt-1 font-semibold">{label}</p>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 function BalanceTracker({ item }) {
   const data = [{ name: item.name, value: item.percent, fill: item.color }];
   return (
@@ -750,7 +713,7 @@ function CalendarCell({ day }) {
   );
 }
 
-function LeaveDetailsDrawer({ leave, adminComment, setAdminComment, onClose, onStatusChange, isAdmin }) {
+function LeaveDetailsDrawer({ leave, adminComment, setAdminComment, onClose, onStatusChange, onCancel, isAdmin }) {
   const documents = getMedicalDocuments(leave);
   return (
     <Modal open={Boolean(leave)} title="Leave Request Details" description="Employee context, leave dates, documents, remarks, and approval actions." onClose={onClose} panelClassName="max-w-5xl p-0">
@@ -806,6 +769,11 @@ function LeaveDetailsDrawer({ leave, adminComment, setAdminComment, onClose, onS
                   </div>
                 </div>
               )}
+              {!isAdmin && leave.status !== "cancelled" && (
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+                  <Button onClick={() => onCancel?.(leave._id)} variant="danger" size="sm" icon={X}>Cancel Leave Request</Button>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -847,7 +815,7 @@ function AvatarInitial({ name = "Employee", status = "pending", size = "md" }) {
 function StatusBadge({ leave }) {
   return (
     <span className="inline-flex items-center gap-2">
-      <span className={`h-2 w-2 rounded-full ${leave.status === "approved" ? "bg-emerald-500 shadow-[0_0_14px_rgba(16,185,129,0.8)]" : leave.status === "rejected" ? "bg-rose-500 shadow-[0_0_14px_rgba(244,63,94,0.7)]" : "animate-pulse bg-amber-500 shadow-[0_0_14px_rgba(245,158,11,0.8)]"}`} />
+      <span className={`h-2 w-2 rounded-full ${leave.status === "approved" ? "bg-emerald-500 shadow-[0_0_14px_rgba(16,185,129,0.8)]" : leave.status === "rejected" ? "bg-rose-500 shadow-[0_0_14px_rgba(244,63,94,0.7)]" : leave.status === "cancelled" ? "bg-slate-400" : "animate-pulse bg-amber-500 shadow-[0_0_14px_rgba(245,158,11,0.8)]"}`} />
       <Badge tone={statusTone(leave.status)}>{capitalize(leave.status)}</Badge>
     </span>
   );
@@ -947,19 +915,6 @@ function InfoPanel({ icon, title, detail }) {
   );
 }
 
-function ReviewBox({ form, requestedDays }) {
-  return (
-    <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950">
-      <p className="font-semibold text-slate-950 dark:text-white">Request summary</p>
-      <div className="mt-3 grid gap-2 text-sm text-slate-600 dark:text-slate-300">
-        <p>Type: <span className="font-semibold capitalize text-slate-950 dark:text-white">{form.leaveType}</span></p>
-        <p>Dates: <span className="font-semibold text-slate-950 dark:text-white">{formatDate(form.startDate)} to {formatDate(form.endDate)}</span></p>
-        <p>Days: <span className="font-semibold text-slate-950 dark:text-white">{requestedDays || 0}</span></p>
-      </div>
-    </div>
-  );
-}
-
 function SectionLabel({ icon, title }) {
   const Icon = icon;
   return (
@@ -989,15 +944,14 @@ function ChartTooltip({ active, payload, label }) {
 }
 
 function buildBalanceChart(balance = {}) {
-  const max = { paid: 18, sick: 10, casual: 7 };
-  const colors = { paid: "#2563EB", sick: "#10B981", casual: "#F59E0B" };
-  return ["paid", "sick", "casual"].map((name) => {
+  const colors = { casual: "#2563EB", medical: "#10B981" };
+  return ["casual", "medical"].map((name) => {
     const value = Number(balance?.[name] || 0);
     return {
       name,
       value,
       color: colors[name],
-      percent: Math.max(0, Math.min(100, (value / max[name]) * 100))
+      percent: Math.max(0, Math.min(100, value * 20))
     };
   });
 }

@@ -2,14 +2,13 @@ import { useState, useRef, useEffect } from "react";
 import { useAuth } from "../context/AuthContext";
 import api from "../lib/api";
 import { Camera, Check, X, AlertCircle } from "lucide-react";
+import { notify } from "../lib/notify";
 
 export default function FaceRecognitionAttendance() {
   const { user } = useAuth();
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
   const [cameraActive, setCameraActive] = useState(false);
   const [recognizing, setRecognizing] = useState(false);
   const [livenessStatus, setLivenessStatus] = useState(null);
@@ -17,7 +16,6 @@ export default function FaceRecognitionAttendance() {
   // Start camera
   const startCamera = async () => {
     try {
-      setError("");
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } }
       });
@@ -27,7 +25,7 @@ export default function FaceRecognitionAttendance() {
         setCameraActive(true);
       }
     } catch {
-      setError("Failed to access camera. Please check permissions.");
+      notify.error("Failed to access camera. Please check permissions.");
     }
   };
 
@@ -72,12 +70,12 @@ export default function FaceRecognitionAttendance() {
         return true;
       } else {
         setLivenessStatus("failed");
-        setError("Liveness check failed. Please ensure you are providing a live sample.");
+        notify.warning("Liveness check failed. Please ensure you are providing a live sample.");
         return false;
       }
     } catch {
       setLivenessStatus("error");
-      setError("Error during liveness detection");
+      notify.error("Error during liveness detection");
       return false;
     }
   };
@@ -86,12 +84,10 @@ export default function FaceRecognitionAttendance() {
   const markAttendance = async (action = "checkin") => {
     try {
       if (!user?.faceProfile?.embedding) {
-        setError("Face profile not registered. Please register your face first.");
+        notify.warning("Face profile not registered. Please register your face first.");
         return;
       }
 
-      setError("");
-      setSuccess("");
       setRecognizing(true);
 
       // Check liveness
@@ -114,14 +110,13 @@ export default function FaceRecognitionAttendance() {
         headers: { "X-Frame-Data": imageData }
       });
 
-      setSuccess(`Attendance marked successfully - ${action === "checkin" ? "Check-in" : "Check-out"} at ${new Date(data.checkIn || data.checkOut).toLocaleTimeString()}`);
+      notify.success(`Attendance marked successfully - ${action === "checkin" ? "Check-in" : "Check-out"} at ${new Date(data.checkIn || data.checkOut).toLocaleTimeString()}`);
       
       setTimeout(() => {
-        setSuccess("");
         stopCamera();
       }, 3000);
-    } catch (err) {
-      setError(err.response?.data?.message || "Failed to mark attendance");
+    } catch {
+      // API errors are surfaced by the global notification interceptor.
     } finally {
       setRecognizing(false);
     }
@@ -220,27 +215,6 @@ export default function FaceRecognitionAttendance() {
           </div>
         )}
 
-        {/* Messages */}
-        {error && (
-          <div className="mt-4 p-3 bg-red-50 text-red-600 rounded-lg flex gap-2">
-            <AlertCircle size={20} />
-            {error}
-          </div>
-        )}
-
-        {success && (
-          <div className="mt-4 p-3 bg-green-50 text-green-600 rounded-lg flex gap-2">
-            <Check size={20} />
-            {success}
-          </div>
-        )}
-
-        {!user?.faceProfile?.embedding && (
-          <div className="mt-4 p-3 bg-yellow-50 text-yellow-600 rounded-lg flex gap-2">
-            <AlertCircle size={20} />
-            Please register your face first in Settings
-          </div>
-        )}
       </div>
     </div>
   );

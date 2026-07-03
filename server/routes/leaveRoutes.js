@@ -1,6 +1,7 @@
 import express from "express";
 import {
   applyLeave,
+  cancelLeave,
   getAdminLeaveRequests,
   getLeaveBalance,
   getLeaveRequests,
@@ -18,6 +19,7 @@ router.get("/requests", isAdmin, getAdminLeaveRequests);
 router.get("/balance", getLeaveBalance);
 router.post("/", applyLeave);
 router.patch("/requests/:id", isAdmin, patchAdminLeaveRequest);
+router.patch("/:id/cancel", cancelLeave);
 router.patch("/:id/status", isAdmin, updateLeaveStatus);
 
 export default router;
