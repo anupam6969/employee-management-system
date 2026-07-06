@@ -1254,16 +1254,13 @@ function EditProfileModal({ open, profile, saving, onClose, onSubmit }) {
   };
 
   return (
-    <Modal open={open} title="Edit Profile" description="Update employee profile details without leaving the workspace." onClose={requestClose} panelClassName="max-w-4xl p-0">
+    <Modal open={open} title="Edit Profile" onClose={requestClose} panelClassName="max-w-4xl p-0">
       <form onSubmit={submit}>
         <div className="grid gap-4 p-6 sm:grid-cols-2">
-        <div className="rounded-2xl border border-blue-100 bg-blue-50 p-4 text-sm text-blue-700 dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-300 sm:col-span-2">
-          Changes are saved to the existing employee profile API. Role, status, and leave balance are only editable by admin accounts.
-        </div>
         <Input label="Name" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
         <Input label="Email" type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} />
         <Input label="Department" required={false} value={form.department} onChange={(event) => setForm({ ...form, department: event.target.value })} />
-        <Input label="Salary" type="number" required={false} value={form.salary} onChange={(event) => setForm({ ...form, salary: event.target.value })} />
+        {/* <Input label="Salary" type="number" required={false} value={form.salary} onChange={(event) => setForm({ ...form, salary: event.target.value })} /> */}
         <Select label="Role" value={form.role} disabled={!canManageSensitiveFields} onChange={(event) => setForm({ ...form, role: event.target.value })}>
           <option value="Employee">Employee</option>
           <option value="admin">Admin</option>
@@ -1282,8 +1279,6 @@ function EditProfileModal({ open, profile, saving, onClose, onSubmit }) {
         <Input label="Emergency Name" required={false} value={form.emergencyName} onChange={(event) => setForm({ ...form, emergencyName: event.target.value })} />
         <Input label="Emergency Relation" required={false} value={form.emergencyRelation} onChange={(event) => setForm({ ...form, emergencyRelation: event.target.value })} />
         <Input label="Emergency Phone" required={false} value={form.emergencyPhone} onChange={(event) => setForm({ ...form, emergencyPhone: event.target.value })} />
-        <Input label="Casual Leave (automatic)" type="number" required={false} disabled value={form.casualLeave} />
-        <Input label="Medical Leave (automatic)" type="number" required={false} disabled value={form.medicalLeave} />
         <Textarea label="Skills (comma separated)" required={false} value={form.skills} onChange={(event) => setForm({ ...form, skills: event.target.value })} />
         <Textarea label="Projects (comma separated)" required={false} value={form.projectsWorkedOn} onChange={(event) => setForm({ ...form, projectsWorkedOn: event.target.value })} />
         <Textarea label="Current Address" required={false} value={form.currentAddress} onChange={(event) => setForm({ ...form, currentAddress: event.target.value })} />

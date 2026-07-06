@@ -56,7 +56,7 @@ const adminSections = [
     items: [
       { name: "Chat", path: "/chat", icon: MessageSquare },
       { name: "Meetings", path: "/meetings", icon: Calendar },
-      { name: "Notifications", path: "/admin#notifications", icon: MessageSquare }
+      // { name: "Notifications", path: "/admin#notifications", icon: MessageSquare }
     ]
   }
 ];

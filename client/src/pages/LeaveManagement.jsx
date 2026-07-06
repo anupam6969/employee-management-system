@@ -12,6 +12,7 @@ import EmptyState from "../components/ui/EmptyState";
 import Modal from "../components/ui/Modal";
 import Skeleton from "../components/ui/Skeleton";
 import { confirmAction, notify } from "../lib/notify";
+import StatCard, { statCardTone } from "../components/ui/StatCard";
 
 const leaveTypes = ["Casual", "Medical", "Emergency"];
 const requestStatuses = ["all", "pending", "approved", "rejected"];
@@ -212,7 +213,7 @@ export default function LeaveManagement() {
 function LeaveOverview({ stats, rows }) {
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-[repeat(5,1fr)] gap-3">
+      <div className="grid grid-cols-2 gap-3.5 md:grid-cols-3 lg:grid-cols-5">
         <Metric icon={Plane} label="Total Requests" value={stats.total} tone="blue" />
         <Metric icon={Clock3} label="Pending" value={stats.pending} tone="amber" />
         <Metric icon={CheckCircle2} label="Approved" value={stats.approved} tone="emerald" />
@@ -430,14 +431,7 @@ function EmployeeIdentity({ employee = {} }) {
 }
 
 function Metric({ icon, label, value, tone }) {
-  const Icon = icon;
-  return (
-    <Card className="p-4">
-      <span className={`flex h-10 w-10 items-center justify-center rounded-xl ${toneBg(tone)}`}><Icon size={18} /></span>
-      <p className="mt-4 text-2xl font-bold text-slate-950 dark:text-white">{value}</p>
-      <p className="mt-1 text-sm font-semibold text-slate-500 dark:text-slate-400">{label}</p>
-    </Card>
-  );
+  return <StatCard icon={icon} label={label} value={value} {...statCardTone[tone]} />;
 }
 
 function TabButton({ active, onClick, children }) {
@@ -542,16 +536,6 @@ function statusTone(status) {
   if (status === "approved") return "emerald";
   if (status === "rejected") return "rose";
   return "slate";
-}
-
-function toneBg(tone) {
-  const tones = {
-    blue: "bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300",
-    amber: "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300",
-    emerald: "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300",
-    rose: "bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300"
-  };
-  return tones[tone] || tones.blue;
 }
 
 function displayLeaveType(type) {

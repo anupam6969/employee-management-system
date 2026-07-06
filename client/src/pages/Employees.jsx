@@ -49,6 +49,7 @@ import Skeleton from "../components/ui/Skeleton";
 import { Input, Select, Textarea } from "../components/ui/Form";
 import { formatDate, formatDateTime, formatTime } from "../utils/format";
 import { statusTone } from "../utils/statusTone";
+import StatCard, { statCardTone } from "../components/ui/StatCard";
 
 const emptyEmployee = {
   employeeId: "",
@@ -278,9 +279,7 @@ export default function Employees() {
         actions={<Button onClick={openCreate} icon={Plus}>Add Employee</Button>}
       >
         <div className="min-w-0 space-y-6">
-          <HeroSection onCreate={openCreate} employees={employees} analytics={analytics} />
-
-
+          
           {loading ? <SkeletonGrid /> : <AnalyticsGrid analytics={analytics} />}
 
           <Card className="border-white/70 bg-white/85 p-5 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/85 sm:p-6">
@@ -382,96 +381,20 @@ export default function Employees() {
   );
 }
 
-function HeroSection({ onCreate, employees, analytics }) {
-  return (
-    <Motion.section initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} className="overflow-hidden rounded-2xl border border-white/70 bg-white/85 shadow-soft backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/85">
-      <div className="grid gap-6 bg-gradient-to-r from-slate-950 via-blue-700 to-emerald-600 p-6 text-white lg:grid-cols-[minmax(0,1fr)_minmax(280px,380px)] lg:p-8">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge tone="blue" className="bg-white/15 text-white ring-white/20">Enterprise HRMS</Badge>
-            <span className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-emerald-100 ring-1 ring-white/15">
-              <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-300" />
-              Live employee records
-            </span>
-          </div>
-          <h1 className="mt-5 max-w-4xl text-3xl font-bold tracking-tight sm:text-5xl">Admin employee management, upgraded for modern teams.</h1>
-          <p className="mt-4 max-w-3xl text-sm leading-6 text-blue-100 sm:text-base">
-            Add, edit, suspend, activate, inspect profiles, verify documents, and track each employee lifecycle from a single premium command center.
-          </p>
-          <div className="mt-6 flex flex-wrap gap-2">
-            <Button onClick={onCreate} icon={Plus}>Add Employee</Button>
-            <a href="#employee-table" className="inline-flex h-11 items-center justify-center gap-2 rounded-2xl border border-white/20 bg-white/10 px-4 text-sm font-semibold text-white transition hover:bg-white/20">
-              <Search size={16} /> Browse Directory
-            </a>
-          </div>
-        </div>
-        <div className="rounded-2xl border border-white/15 bg-white/10 p-5 backdrop-blur">
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-blue-100">People pulse</p>
-          <div className="mt-5 grid grid-cols-2 gap-3">
-            <HeroMetric label="Employees" value={employees.length} />
-            <HeroMetric label="Active" value={analytics.active} />
-            <HeroMetric label="Departments" value={analytics.departmentCount} />
-            <HeroMetric label="Approvals" value={analytics.pendingApprovals} />
-          </div>
-        </div>
-      </div>
-    </Motion.section>
-  );
-}
-
 function AnalyticsGrid({ analytics }) {
   const cards = [
-    { label: "Total Employees", value: analytics.total, icon: Users, tone: "blue", trend: "+12%" },
-    { label: "Active Employees", value: analytics.active, icon: UserCheck, tone: "emerald", trend: "+8%" },
-    { label: "Employees On Leave", value: analytics.onLeave, icon: CalendarDays, tone: "amber", trend: "-3%" },
-    { label: "New Joiners", value: analytics.newJoiners, icon: BadgeCheck, tone: "blue", trend: "+5%" },
-    { label: "Pending Approvals", value: analytics.pendingApprovals, icon: ShieldAlert, tone: "rose", trend: "Live" },
-    { label: "Department Count", value: analytics.departmentCount, icon: BriefcaseBusiness, tone: "slate", trend: "Org" }
+    { label: "Total Employees", value: analytics.total, icon: Users, tone: "blue" },
+    { label: "Active Employees", value: analytics.active, icon: UserCheck, tone: "emerald" },
+    { label: "Employees On Leave", value: analytics.onLeave, icon: CalendarDays, tone: "amber" },
+    { label: "New Joiners", value: analytics.newJoiners, icon: BadgeCheck, tone: "blue" },
+    { label: "Pending Approvals", value: analytics.pendingApprovals, icon: ShieldAlert, tone: "amber" },
+    { label: "Department Count", value: analytics.departmentCount, icon: BriefcaseBusiness, tone: "violet" }
   ];
 
   return (
-    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-6">
-      {cards.map((card, index) => <AnalyticsCard key={card.label} card={card} index={index} />)}
+    <div className="grid grid-cols-2 gap-3.5 md:grid-cols-3 xl:grid-cols-6">
+      {cards.map(({ tone, ...card }) => <StatCard key={card.label} {...card} {...statCardTone[tone]} />)}
     </div>
-  );
-}
-
-function AnalyticsCard({ card, index }) {
-  const Icon = card.icon;
-  const data = Array.from({ length: 8 }, (_, item) => ({ value: 20 + ((item + index) % 5) * 9 }));
-  return (
-    <Motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: index * 0.04 }}>
-      <Card hover className="overflow-hidden border-white/70 bg-white/85 p-4 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/85">
-        <div className="flex items-start justify-between gap-3">
-          <span className={`flex h-11 w-11 items-center justify-center rounded-2xl ${toneClass(card.tone)}`}>
-            <Icon size={19} />
-          </span>
-          <Badge tone={card.tone}>{card.trend}</Badge>
-        </div>
-        <p className="mt-4 text-3xl font-bold text-slate-950 dark:text-white">{card.value}</p>
-        <p className="mt-1 text-sm font-semibold text-slate-600 dark:text-slate-300">{card.label}</p>
-        <div className="mt-3 h-12 overflow-hidden rounded-xl bg-slate-50 dark:bg-slate-950">
-          <Sparkline data={data} />
-        </div>
-      </Card>
-    </Motion.div>
-  );
-}
-
-function Sparkline({ data }) {
-  const values = data.map((item) => Number(item.value || 0));
-  const max = Math.max(...values, 1);
-  const points = values.map((value, index) => {
-    const x = (index / Math.max(values.length - 1, 1)) * 100;
-    const y = 42 - (value / max) * 34;
-    return `${x},${y}`;
-  }).join(" ");
-
-  return (
-    <svg viewBox="0 0 100 48" className="h-full w-full" preserveAspectRatio="none" aria-hidden="true">
-      <polyline points={`0,48 ${points} 100,48`} fill="rgba(37,99,235,0.14)" stroke="none" />
-      <polyline points={points} fill="none" stroke="#2563eb" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
-    </svg>
   );
 }
 
@@ -604,7 +527,7 @@ function EmployeeFormModal({ open, form, setForm, step, setStep, editing, saving
   const previous = () => setStep((value) => Math.max(0, value - 1));
 
   return (
-    <Modal open={open} title={editing ? "Edit Employee" : "Add Employee"} description={editing ? "Update employee profile metadata across identity, role, address, family, and professional details." : "Employee ID is generated automatically. The first password will be the employee ID."} onClose={onClose} panelClassName={editing ? "max-w-5xl p-0" : "max-w-3xl p-0"}>
+    <Modal open={open} title={editing ? "Edit Employee" : "Add Employee"}  onClose={onClose} panelClassName={editing ? "max-w-5xl p-0" : "max-w-3xl p-0"}>
       <form onSubmit={onSubmit}>
         {editing && (
           <div className="border-b border-slate-200 px-6 pb-5 dark:border-slate-800">
@@ -647,9 +570,6 @@ function EmployeeFormModal({ open, form, setForm, step, setStep, editing, saving
 function CreateEmployeeStep({ form, setForm }) {
   return (
     <div className="grid gap-4 md:grid-cols-2">
-      <div className="md:col-span-2 rounded-2xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm font-medium text-blue-700 dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-300">
-        Employee ID automatically generate hogi. Initial password wahi employee ID rahega.
-      </div>
       <Input label="Name" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
       <Input label="Email" type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} />
       <Input label="Designation" value={form.designation} onChange={(event) => setForm({ ...form, designation: event.target.value })} />
@@ -1092,17 +1012,6 @@ function estimateExperience(dateOfJoining) {
 function currency(value) {
   if (!value) return "Rs 0";
   return `Rs ${Number(value).toLocaleString("en-IN")}`;
-}
-
-function toneClass(tone) {
-  const tones = {
-    blue: "bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300",
-    emerald: "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300",
-    amber: "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300",
-    rose: "bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300",
-    slate: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
-  };
-  return tones[tone] || tones.blue;
 }
 
 function humanizeDocumentType(type = "") {

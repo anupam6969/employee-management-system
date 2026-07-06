@@ -38,9 +38,7 @@ import { startAttendanceAutoCheckout } from "./services/attendanceService.js";
 import { startMonthlyLeaveAccrual } from "./services/leaveAccrualService.js";
 
 dotenv.config();
-console.log("JWT_SECRET:", process.env.JWT_SECRET);
-console.log("JWT_REFRESH_SECRET:", process.env.JWT_REFRESH_SECRET);
-console.log("Loaded .env from:", process.cwd());
+
 
 const app = express();
 const server = http.createServer(app);  

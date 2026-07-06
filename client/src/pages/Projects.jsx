@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { BriefcaseBusiness, CalendarDays, Check, Edit3, Plus, Search, Trash2, UserPlus, X } from "lucide-react";
+import { BriefcaseBusiness, CalendarDays, Check, CheckCircle2, Edit3, PauseCircle, Plus, Search, Trash2, UserPlus, X } from "lucide-react";
 import Layout from "../components/Layout";
 import api from "../lib/api";
 import getSocket from "../lib/socket";
@@ -11,6 +11,7 @@ import EmptyState from "../components/ui/EmptyState";
 import Modal from "../components/ui/Modal";
 import Skeleton from "../components/ui/Skeleton";
 import { confirmAction, notify } from "../lib/notify";
+import StatCard, { statCardTone } from "../components/ui/StatCard";
 
 const tabs = ["All Projects", "Assign Project", "Team Overview"];
 const statuses = ["All", "Active", "Completed", "On Hold"];
@@ -222,6 +223,7 @@ export default function Projects() {
     <Layout>
       <main className="mx-auto max-w-[1600px] space-y-5">
         <PageHeader onNew={() => setNewModalOpen(true)} />
+        {!loading && <ProjectStats projects={projects} />}
         <TabBar activeTab={activeTab} setActiveTab={setActiveTab} />
         {loading ? <LoadingGrid /> : (
           <>
@@ -279,6 +281,17 @@ export default function Projects() {
       <EditDrawer project={editProject} onClose={() => setEditProject(null)} onSubmit={updateProject} />
     </Layout>
   );
+}
+
+function ProjectStats({ projects }) {
+  const cards = [
+    { label: "Total Projects", value: projects.length, icon: BriefcaseBusiness, tone: "blue" },
+    { label: "Active Projects", value: projects.filter((project) => project.status === "Active").length, icon: Check, tone: "emerald" },
+    { label: "On Hold", value: projects.filter((project) => project.status === "On Hold").length, icon: PauseCircle, tone: "amber" },
+    { label: "Completed", value: projects.filter((project) => project.status === "Completed").length, icon: CheckCircle2, tone: "emerald" },
+    { label: "Assignments", value: projects.reduce((total, project) => total + getAssignments(project).length, 0), icon: UserPlus, tone: "violet" }
+  ];
+  return <div className="grid grid-cols-2 gap-3.5 md:grid-cols-3 lg:grid-cols-5">{cards.map(({ tone, ...card }) => <StatCard key={card.label} {...card} {...statCardTone[tone]} />)}</div>;
 }
 
 function PageHeader({ onNew }) {
@@ -434,7 +447,7 @@ function AssignProjectTab(props) {
             const checked = selectedEmployeeIds.includes(employee._id) || alreadyAssigned;
             return (
               <label key={employee._id} className={`flex items-center gap-3 border-b border-gray-100 px-3 py-3 last:border-b-0 dark:border-slate-800 ${alreadyAssigned ? "bg-gray-50 dark:bg-slate-950" : "bg-white dark:bg-slate-900"}`}>
-                <input type="checkbox" checked={checked} disabled={alreadyAssigned} onChange={() => toggleEmployee(employee._id)} className="accent-blue-600" />
+                <input type="checkbox" checked={checked} disabled={alreadyAssigned} onChange={() => toggleEmployee(employee._id)} className="blue-blue-600" />
                 <Avatar name={employee.name} size="sm" />
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium text-gray-900 dark:text-slate-100">{employee.name}</p>

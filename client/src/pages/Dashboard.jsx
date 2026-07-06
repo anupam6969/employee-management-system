@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { BriefcaseBusiness, CalendarDays, Check, Clock3, IndianRupee, Plus, Search, UserPlus, X } from "lucide-react";
+import { BriefcaseBusiness, CalendarDays, Check, Clock3, IndianRupee, Plus, Search, UserCheck, UserMinus, Users, UserPlus, WalletCards, X } from "lucide-react";
 import Layout from "../components/Layout";
 import Card, { SectionHeader } from "../components/ui/Card";
 import EmptyState from "../components/ui/EmptyState";
@@ -9,6 +9,7 @@ import api from "../lib/api";
 import getSocket from "../lib/socket";
 import { confirmAction, notify } from "../lib/notify";
 import { useAuth } from "../context/AuthContext";
+import StatCard, { statCardTone } from "../components/ui/StatCard";
 
 const todayKey = new Date().toISOString().slice(0, 10);
 const currentMonth = new Date().getMonth() + 1;
@@ -89,17 +90,17 @@ function EmployeeDashboard() {
         </div>
 
         {loading ? (
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-6">
+          <div className="grid grid-cols-2 gap-3.5 md:grid-cols-3 xl:grid-cols-6">
             {Array.from({ length: 6 }).map((_, index) => <Skeleton key={index} className="h-28" />)}
           </div>
         ) : (
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-6">
-            <EmployeeStat label="Attendance" value={`${attendanceRate(stats)}%`} detail="Present days this month" />
-            <EmployeeStat label="Present Days" value={stats.presentDays || 0} detail={`Out of ${stats.workingDays || 0} working days`} tone="emerald" />
-            <EmployeeStat label="Pending Tasks" value={stats.pendingTasks || 0} detail={`${stats.completedTasks || 0} completed`} tone="amber" />
-            <EmployeeStat label="Leave Balance" value={`CL ${leaveBalance.casual || 0} / ML ${leaveBalance.medical || 0}`} detail="Monthly balance with carry-forward" tone="blue" />
-            <EmployeeStat label="Absent Days" value={stats.absentDays || 0} detail="Current month" tone="rose" />
-            <EmployeeStat label="Payroll" value={currency(latestPayslip?.netSalary)} detail={latestPayslip ? `${payrollMonthName(latestPayslip.month)} ${latestPayslip.year} net salary` : "No payslip generated"} tone="emerald" />
+            <EmployeeStat icon={UserCheck} label="Attendance" value={`${attendanceRate(stats)}%`} tone="blue" />
+            <EmployeeStat icon={Check} label="Present Days" value={stats.presentDays || 0} tone="emerald" />
+            <EmployeeStat icon={Clock3} label="Pending Tasks" value={stats.pendingTasks || 0} tone="amber" />
+            <EmployeeStat icon={CalendarDays} label="Leave Balance" value={`CL ${leaveBalance.casual || 0} / ML ${leaveBalance.medical || 0}`} tone="blue" />
+            <EmployeeStat icon={UserMinus} label="Absent Days" value={stats.absentDays || 0} tone="rose" />
+            <EmployeeStat icon={WalletCards} label="Payroll" value={currency(latestPayslip?.netSalary)} tone="emerald" />
           </div>
         )}
 
@@ -226,21 +227,8 @@ function DashboardLink({ to, children }) {
   return <Link to={to} className="rounded-xl bg-white/15 px-4 py-2 text-sm font-semibold text-white ring-1 ring-white/20 transition hover:bg-white/25">{children}</Link>;
 }
 
-function EmployeeStat({ label, value, detail, tone = "slate" }) {
-  const colors = {
-    emerald: "text-emerald-600",
-    amber: "text-amber-600",
-    blue: "text-blue-600",
-    rose: "text-rose-600",
-    slate: "text-slate-950 dark:text-white"
-  };
-  return (
-    <Card className="p-4">
-      <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">{label}</p>
-      <p className={`mt-2 text-2xl font-bold ${colors[tone]}`}>{value}</p>
-      <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{detail}</p>
-    </Card>
-  );
+function EmployeeStat({ icon, label, value, tone = "blue" }) {
+  return <StatCard icon={icon} label={label} value={value} {...statCardTone[tone]} />;
 }
 
 function EmployeeInfo({ label, value }) {
@@ -455,31 +443,14 @@ function AdminDashboard() {
 
 function TopStatsRow({ employees, present, onLeave, absent, newJoiners, pendingCount }) {
   const cards = [
-    { label: "Total Employees", value: employees.length, sublabel: "All active records" },
-    { label: "Present Today", value: present, sublabel: "Checked in", tone: "emerald" },
-    { label: "On Leave Today", value: onLeave, sublabel: "Approved leave", tone: "blue" },
-    { label: "Absent Today", value: absent, sublabel: "Derived count", tone: "rose" },
-    { label: "New Joiners", value: newJoiners, sublabel: "Current month" },
-    { label: "Pending Actions", value: pendingCount, sublabel: "Needs review", tone: "amber" }
+    { label: "Total Employees", value: employees.length, icon: Users, tone: "blue" },
+    { label: "Present Today", value: present, icon: UserCheck, tone: "emerald" },
+    { label: "On Leave Today", value: onLeave, icon: CalendarDays, tone: "blue" },
+    { label: "Absent Today", value: absent, icon: UserMinus, tone: "rose" },
+    { label: "New Joiners", value: newJoiners, icon: UserPlus, tone: "blue" },
+    { label: "Pending Actions", value: pendingCount, icon: Clock3, tone: "amber" }
   ];
-  return <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-6">{cards.map((card) => <StatCard key={card.label} {...card} />)}</div>;
-}
-
-function StatCard({ label, value, sublabel, tone = "slate" }) {
-  const colors = {
-    emerald: "text-emerald-600",
-    rose: "text-rose-600",
-    blue: "text-blue-600",
-    amber: "text-amber-600",
-    slate: "text-gray-900 dark:text-white"
-  };
-  return (
-    <div className="flex flex-col gap-1 rounded-xl border border-gray-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-      <p className="text-xs uppercase tracking-wide text-gray-400">{label}</p>
-      <p className={`text-2xl font-semibold ${colors[tone]}`}>{value}</p>
-      <p className="text-xs text-gray-400">{sublabel}</p>
-    </div>
-  );
+  return <div className="grid grid-cols-2 gap-3.5 md:grid-cols-3 lg:grid-cols-6">{cards.map(({ tone, ...card }) => <StatCard key={card.label} {...card} {...statCardTone[tone]} />)}</div>;
 }
 
 function AttendanceSection({ analytics, totalEmployees, onLeaveToday }) {
@@ -873,10 +844,6 @@ function formatDate(value, options = { month: "short", day: "numeric", year: "nu
 
 function currency(value) {
   return `₹ ${Number(value || 0).toLocaleString("en-IN")}`;
-}
-
-function payrollMonthName(month) {
-  return new Date(2026, Number(month) - 1, 1).toLocaleDateString("en-US", { month: "short" });
 }
 
 function timeAgo(value) {

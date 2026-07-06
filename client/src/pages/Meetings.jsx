@@ -337,7 +337,7 @@ function MeetingCard({ meeting, compact }) {
           <h3 className={`${compact ? "mt-3 text-base" : "mt-4 text-lg"} line-clamp-2 font-semibold text-slate-950 dark:text-white`}>{meeting.title}</h3>
           <p className="mt-1 line-clamp-2 text-sm text-slate-500 dark:text-slate-400">{meeting.description || "No description provided"}</p>
         </div>
-        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-blue-50 text-blue-700 transition group-hover:bg-blue-600 group-hover:text-white dark:bg-blue-500/10 dark:text-blue-300">
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-blue-50 text-blue-700 transition group-hover:bg-blue-700 group-hover:text-white dark:bg-blue-500/10 dark:text-blue-300">
           <Video size={18} />
         </span>
       </div>

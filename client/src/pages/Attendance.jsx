@@ -43,6 +43,7 @@ import {
   XCircle,
   Zap
 } from "lucide-react";
+import StatCard, { statCardTone } from "../components/ui/StatCard";
 import Layout from "../components/Layout";
 import Badge from "../components/ui/Badge";
 import Button from "../components/ui/Button";
@@ -375,21 +376,6 @@ export default function Attendance() {
     return (
       <Layout>
         <Motion.div variants={pageMotion} initial="hidden" animate="visible" className="mx-auto w-full max-w-[1600px] space-y-5">
-          <Motion.section variants={itemMotion} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-soft dark:border-slate-800 dark:bg-slate-900 sm:p-6">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <Badge tone={pendingOwnClockIn ? "amber" : rejectedOwnClockIn ? "rose" : clockedIn ? "emerald" : "blue"}>
-                  {getAttendanceStatus(today)}
-                </Badge>
-                <h1 className="mt-3 text-2xl font-bold tracking-tight text-slate-950 dark:text-white">My Attendance</h1>
-                <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                  {formatDate(new Date())} / Updated {formatTime(lastRefresh)}
-                </p>
-              </div>
-              <Button disabled={refreshing} onClick={() => loadAttendance(true)} variant="outline" icon={RefreshCw}>{refreshing ? "Refreshing..." : "Refresh"}</Button>
-            </div>
-          </Motion.section>
-
 
           {loading ? (
             <div className="grid gap-4 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
@@ -556,13 +542,13 @@ export default function Attendance() {
             {Array.from({ length: 6 }).map((_, index) => <Skeleton key={index} className="h-40" />)}
           </div>
         ) : (
-          <Motion.section variants={itemMotion} className="grid gap-4 md:grid-cols-2 xl:grid-cols-6">
-            <AnalyticsKpi icon={Users} title={isAdmin ? "Total Employees" : "My Attendance Scope"} value={totalEmployees} detail={isAdmin ? "Active workforce scope" : "Personal attendance only"} trend={`${attendancePercentage}% live`} tone="blue" data={attendanceTrend.map((item) => item.score)} />
-            <AnalyticsKpi icon={UserCheck} title={isAdmin ? "Present Employees" : "Approved Today"} value={presentEmployees} detail={isAdmin ? "Employees marked present today" : "Admin-approved attendance"} trend={presentEmployees ? "Approved" : "Waiting"} tone="emerald" data={attendanceTrend.map((item) => item.present)} />
-            <AnalyticsKpi icon={ShieldCheck} title={isAdmin ? "Absent Employees" : "Approval Status"} value={pendingOwnClockIn ? "Pending" : rejectedOwnClockIn ? "Rejected" : clockedIn ? "Approved" : "Open"} detail={isAdmin ? "Not checked in or absent today" : "Backend request state"} trend={pendingOwnClockIn ? "Review" : "Today"} tone={pendingOwnClockIn ? "amber" : rejectedOwnClockIn ? "rose" : "blue"} data={attendanceTrend.map((item) => item.absent)} />
-            <AnalyticsKpi icon={LogIn} title={isAdmin ? "Employees Checked In" : "Clock In"} value={isAdmin ? checkedInEmployees : formatTime(today?.checkIn)} detail={isAdmin ? "Currently working sessions" : "Starts after admin approval"} trend={clockedIn ? "Live" : pendingOwnClockIn ? "Pending" : "--"} tone="emerald" data={attendanceTrend.map((item) => item.present - item.absent)} />
-            <AnalyticsKpi icon={LogOut} title={isAdmin ? "Employees Checked Out" : "Clock Out"} value={isAdmin ? checkedOutEmployees : formatTime(today?.checkOut)} detail={isAdmin ? "Completed work sessions" : "Available after approval"} trend={`${averageHours}h avg`} tone="slate" data={workHourTrend.map((item) => item.hours)} />
-            <AnalyticsKpi icon={AlertTriangle} title={isAdmin ? "Late Entries" : "Late Signal"} value={lateToday} detail={isAdmin ? "Today shift violations" : "Based on approved check-in"} trend={lateToday ? "Review" : "Clear"} tone={lateToday ? "amber" : "emerald"} data={attendanceTrend.map((item) => item.late)} />
+          <Motion.section variants={itemMotion} className="grid grid-cols-2 gap-3.5 md:grid-cols-3 xl:grid-cols-6">
+            <StatCard icon={Users} label={isAdmin ? "Total Employees" : "My Attendance Scope"} value={totalEmployees} {...statCardTone.blue} />
+            <StatCard icon={UserCheck} label={isAdmin ? "Present Employees" : "Approved Today"} value={presentEmployees} {...statCardTone.emerald} />
+            <StatCard icon={ShieldCheck} label={isAdmin ? "Absent Employees" : "Approval Status"} value={pendingOwnClockIn ? "Pending" : rejectedOwnClockIn ? "Rejected" : clockedIn ? "Approved" : "Open"} {...statCardTone[pendingOwnClockIn ? "amber" : rejectedOwnClockIn ? "rose" : "blue"]} />
+            <StatCard icon={LogIn} label={isAdmin ? "Employees Checked In" : "Clock In"} value={isAdmin ? checkedInEmployees : formatTime(today?.checkIn)} {...statCardTone.emerald} />
+            <StatCard icon={LogOut} label={isAdmin ? "Employees Checked Out" : "Clock Out"} value={isAdmin ? checkedOutEmployees : formatTime(today?.checkOut)} {...statCardTone.blue} />
+            <StatCard icon={AlertTriangle} label={isAdmin ? "Late Entries" : "Late Signal"} value={lateToday} {...statCardTone[lateToday ? "amber" : "emerald"]} />
           </Motion.section>
         )}
 
@@ -1234,7 +1220,7 @@ function MonthlyAttendanceTab({ employees, employee, employeeId, setEmployeeId, 
         </div>
       ) : (
         <>
-          <div className="grid gap-4 md:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3.5 md:grid-cols-4">
             <AdminSummaryTile icon={CalendarDays} label="Attendance Records" value={stats.totalRecords || 0} tone="blue" />
             <AdminSummaryTile icon={UserCheck} label="Present Days" value={stats.presentDays || 0} tone="emerald" />
             <AdminSummaryTile icon={LogOut} label="Completed Days" value={stats.checkedOutDays || 0} tone="blue" />
@@ -1292,7 +1278,7 @@ function TabButton({ active, onClick, children }) {
 function AttendanceOverviewTab({ rows, summary, departments, date, setDate, departmentFilter, setDepartmentFilter, statusFilter, setStatusFilter, loading, updatingId, onUpdateAttendance }) {
   return (
     <div className="space-y-5">
-      <div className="grid gap-4 md:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3.5 md:grid-cols-4">
         <AdminSummaryTile icon={Users} label="Total Employees" value={summary.total} tone="blue" />
         <AdminSummaryTile icon={UserCheck} label="Present Today" value={summary.present} tone="emerald" />
         <AdminSummaryTile icon={UserMinus} label="Absent Today" value={summary.absent} tone="rose" />
@@ -1599,23 +1585,7 @@ function buildMonthOptions(records = []) {
 }
 
 function AdminSummaryTile({ icon, label, value, tone }) {
-  const IconComponent = icon;
-  const colors = {
-    blue: "bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300",
-    emerald: "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300",
-    amber: "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300",
-    rose: "bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300"
-  };
-
-  return (
-    <Card className="p-4">
-      <span className={`flex h-10 w-10 items-center justify-center rounded-xl ${colors[tone] || colors.blue}`}>
-        <IconComponent size={18} />
-      </span>
-      <p className="mt-4 text-2xl font-bold text-slate-950 dark:text-white">{value}</p>
-      <p className="mt-1 text-sm font-semibold text-slate-500 dark:text-slate-400">{label}</p>
-    </Card>
-  );
+  return <StatCard icon={icon} label={label} value={value} {...statCardTone[tone || "blue"]} />;
 }
 
 function EmployeeMonthlySummary({ month, months, onMonthChange, attendanceCount, absentCount }) {
@@ -1639,7 +1609,7 @@ function EmployeeMonthlySummary({ month, months, onMonthChange, attendanceCount,
           </label>
         )}
       />
-      <div className="mt-5 grid gap-4 sm:grid-cols-2">
+      <div className="mt-5 grid grid-cols-2 gap-3.5">
         <AdminSummaryTile icon={UserCheck} label="Total Attendance" value={attendanceCount} tone="emerald" />
         <AdminSummaryTile icon={UserMinus} label="Total Absent" value={absentCount} tone="rose" />
       </div>
@@ -1867,48 +1837,6 @@ function CalendarCell({ day, onSelect }) {
       <span className="block text-sm font-bold">{new Date(day.date).getDate()}</span>
       <span className="mt-1 hidden text-[11px] font-medium capitalize sm:block">{day.status}</span>
     </Motion.button>
-  );
-}
-
-function AnalyticsKpi({ icon, title, value, detail, trend, tone, data }) {
-  const Icon = icon;
-  const colors = {
-    blue: "from-blue-600/12 to-sky-500/5 text-blue-700 dark:text-blue-300",
-    emerald: "from-emerald-600/12 to-teal-500/5 text-emerald-700 dark:text-emerald-300",
-    amber: "from-amber-500/14 to-orange-500/5 text-amber-700 dark:text-amber-300",
-    rose: "from-rose-500/14 to-red-500/5 text-rose-700 dark:text-rose-300",
-    slate: "from-slate-500/12 to-slate-400/5 text-slate-700 dark:text-slate-300"
-  };
-  return (
-    <Motion.article whileHover={{ y: -3 }} className={`overflow-hidden rounded-2xl border border-white/70 bg-gradient-to-br ${colors[tone] || colors.blue} bg-white/85 p-4 shadow-soft backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/85`}>
-      <div className="flex items-start justify-between gap-3">
-        <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white/80 shadow-sm dark:bg-slate-950/80"><Icon size={19} /></span>
-        <Badge tone={tone === "rose" ? "rose" : tone === "amber" ? "amber" : "emerald"}>{trend}</Badge>
-      </div>
-      <p className="mt-4 text-2xl font-bold text-slate-950 dark:text-white">{value}</p>
-      <p className="mt-1 text-sm font-semibold text-slate-600 dark:text-slate-300">{title}</p>
-      <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{detail}</p>
-      <div className="mt-3 h-12 overflow-hidden rounded-xl bg-white/70 dark:bg-slate-950/70">
-        <Sparkline data={data} />
-      </div>
-    </Motion.article>
-  );
-}
-
-function Sparkline({ data = [] }) {
-  const source = data.length ? data : [2, 4, 3, 6, 5, 7, 6];
-  const values = source.map((item) => Number(item || 0));
-  const max = Math.max(...values, 1);
-  const points = values.map((value, index) => {
-    const x = (index / Math.max(values.length - 1, 1)) * 100;
-    const y = 42 - (value / max) * 34;
-    return `${x},${y}`;
-  }).join(" ");
-  return (
-    <svg viewBox="0 0 100 48" className="h-full w-full" preserveAspectRatio="none" aria-hidden="true">
-      <polyline points={`0,48 ${points} 100,48`} fill="rgba(37,99,235,0.14)" stroke="none" />
-      <polyline points={points} fill="none" stroke="#2563eb" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
-    </svg>
   );
 }
 

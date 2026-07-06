@@ -40,6 +40,7 @@ import {
   X
 } from "lucide-react";
 import Layout from "../components/Layout";
+import StatCard, { statCardTone } from "../components/ui/StatCard";
 import api from "../lib/api";
 import { getProfileImageUrl } from "../lib/assetUrl";
 import { useAuth } from "../context/AuthContext";
@@ -382,21 +383,7 @@ function EmployeeLeaveWorkspace({
   return (
     <Layout>
       <Motion.div variants={pageMotion} initial="hidden" animate="visible" className="mx-auto w-full max-w-[1600px] space-y-5">
-        <Motion.section variants={itemMotion} className="overflow-hidden rounded-2xl bg-gradient-to-r from-slate-950 via-blue-700 to-emerald-600 p-6 text-white shadow-soft sm:p-8">
-          <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
-            <div>
-              <Badge tone="blue" className="bg-white/15 text-white ring-white/20">Employee Leave Workspace</Badge>
-              <h1 className="mt-4 text-3xl font-bold tracking-tight sm:text-4xl">Plan time off without losing context.</h1>
-              <p className="mt-3 max-w-2xl text-sm leading-6 text-blue-100">Apply for leave, track approval status, review your balance, and check holidays from one personal workspace.</p>
-            </div>
-            <div className="grid grid-cols-3 gap-2 text-center">
-              <HeroLeaveStat label="Available" value={`${totalBalance}d`} />
-              <HeroLeaveStat label="Pending" value={pending} />
-              <HeroLeaveStat label="Approved" value={approved} />
-            </div>
-          </div>
-        </Motion.section>
-
+       
         {loading ? (
           <div className="grid gap-4 md:grid-cols-4">
             {Array.from({ length: 4 }).map((_, index) => <Skeleton key={index} className="h-32" />)}
@@ -539,26 +526,8 @@ function StatRow({ total, pending, approved, rejected, onLeave }) {
   ];
 
   return (
-    <div className="grid grid-cols-[repeat(5,1fr)] gap-[14px]">
-      {stats.map((stat) => <StatCard key={stat.label} {...stat} />)}
-    </div>
-  );
-}
-
-function StatCard({ icon, label, value, tone }) {
-  const Icon = icon;
-  const tones = {
-    blue: "bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300",
-    amber: "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300",
-    emerald: "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300",
-    rose: "bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300"
-  };
-
-  return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-      <span className={`flex h-10 w-10 items-center justify-center rounded-xl ${tones[tone] || tones.blue}`}><Icon size={18} /></span>
-      <p className="mt-4 text-xs font-semibold uppercase tracking-[0.12em] text-slate-400">{label}</p>
-      <p className="mt-1 text-[28px] font-bold leading-none text-slate-950 dark:text-white">{value}</p>
+    <div className="grid grid-cols-2 gap-3.5 md:grid-cols-3 lg:grid-cols-5">
+      {stats.map(({ tone, ...stat }) => <StatCard key={stat.label} {...stat} {...statCardTone[tone]} />)}
     </div>
   );
 }

@@ -62,20 +62,6 @@ export default function Tasks() {
   return (
     <Layout>
       <main className="mx-auto w-full max-w-[1600px] space-y-6">
-        <section className="rounded-2xl bg-gradient-to-r from-slate-950 via-blue-700 to-emerald-600 p-6 text-white shadow-soft sm:p-8">
-          <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <Badge tone="blue" className="bg-white/15 text-white ring-white/20">Employee Projects</Badge>
-              <h1 className="mt-4 text-3xl font-bold tracking-tight">My Assigned Projects</h1>
-              <p className="mt-2 max-w-2xl text-sm leading-6 text-blue-100">
-                Projects assigned to you by admin appear here with your role, deadline, notes, and progress.
-              </p>
-            </div>
-            <Button disabled={loading} onClick={loadProjects} variant="outline" icon={RefreshCw} className="border-white/30 bg-white/10 text-white hover:bg-white/20">
-              {loading ? "Refreshing..." : "Refresh"}
-            </Button>
-          </div>
-        </section>
 
         <Card className="border-white/70 bg-white/80 p-5 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/80 sm:p-6">
           <SectionHeader eyebrow="Projects" title="Assigned By Admin" description="Only your assigned projects are listed below." actions={<Badge tone="blue">{projects.length} assigned</Badge>} />
