@@ -1,8 +1,9 @@
 import User from "../models/User.js";
+import { getCurrentBusinessMonth } from "../utils/timezone.js";
 
 const monthKey = (value = new Date()) => {
-  const date = new Date(value);
-  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
+  const { year, month } = getCurrentBusinessMonth(value);
+  return `${year}-${String(month).padStart(2, "0")}`;
 };
 
 const monthIndex = (key) => {

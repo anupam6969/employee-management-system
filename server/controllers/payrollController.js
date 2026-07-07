@@ -4,6 +4,7 @@ import Attendance from "../models/Attendance.js";
 import Leave from "../models/Leave.js";
 import Notification from "../models/Notification.js";
 import { getPayrollSettings as getStoredPayrollSettings, lockPayrollPeriod } from "../services/payrollSettingsService.js";
+import { businessDateTimeToUtc, getBusinessMonthRange, getCurrentBusinessMonth } from "../utils/timezone.js";
 
 const componentAmount = (settings, name, basicSalary, fallback = 0) => {
   const component = settings.components?.find((item) => String(item.name).trim().toLowerCase() === name.toLowerCase());
@@ -110,18 +111,17 @@ const calculatePayrollPayload = async (payload, generatedBy, providedSettings) =
 
   const month = Number(payload.month);
   const year = Number(payload.year);
-  const monthStart = new Date(year, month - 1, 1);
-  const monthEnd = new Date(year, month, 0, 23, 59, 59, 999);
+  const { start: monthStart, end: monthEnd } = getBusinessMonthRange(year, month);
   const [attendanceRecords, approvedLeaves] = await Promise.all([
     Attendance.find({
       userId: payload.employee,
       checkIn: { $ne: null },
-      createdAt: { $gte: monthStart, $lte: monthEnd }
+      createdAt: { $gte: monthStart, $lt: monthEnd }
     }).select("checkIn checkOut workMinutes status isLate"),
     Leave.find({
       employee: payload.employee,
       status: "approved",
-      startDate: { $lte: monthEnd },
+      startDate: { $lt: monthEnd },
       endDate: { $gte: monthStart }
     }).select("days")
   ]);
@@ -248,9 +248,9 @@ export const downloadMyPayslip = async (req, res) => {
 };
 
 export const getPayrollSummary = async (req, res) => {
-  const now = new Date();
-  const month = Number(req.query.month || now.getMonth() + 1);
-  const year = Number(req.query.year || now.getFullYear());
+  const currentPeriod = getCurrentBusinessMonth();
+  const month = Number(req.query.month || currentPeriod.month);
+  const year = Number(req.query.year || currentPeriod.year);
   const [records, payrollSettings] = await Promise.all([
     Payroll.find({ month, year }).populate({ path: "employee", select: "employeeId name department designation salary payrollDetails" }),
     getStoredPayrollSettings()
@@ -274,7 +274,7 @@ export const getPayrollSummary = async (req, res) => {
       pendingApprovals: records.filter((item) => ["pending", "draft", "processed"].includes(item.status)).length,
       onHold: Math.max(0, employees - records.length),
       netSalaryDisbursed: records.filter((item) => item.status === "paid").reduce((sum, item) => sum + Number(item.netSalary || 0), 0),
-      nextPayrollDate: new Date(year, month - 1, payrollSettings.processingDay)
+      nextPayrollDate: businessDateTimeToUtc(year, month, payrollSettings.processingDay)
     },
     breakdown: {
       ...totals,
@@ -343,10 +343,9 @@ export const createPayrollRun = async (req, res) => {
 
   if (lockAttendance) {
     await lockPayrollPeriod({ month, year, lockedBy: req.user.id });
-    const monthStart = new Date(year, month - 1, 1);
-    const monthEnd = new Date(year, month, 0, 23, 59, 59, 999);
+    const { start: monthStart, end: monthEnd } = getBusinessMonthRange(year, month);
     await Attendance.updateMany(
-      { date: { $gte: monthStart, $lte: monthEnd } },
+      { date: { $gte: monthStart, $lt: monthEnd } },
       { payrollLockedAt: new Date(), payrollLockPeriod: `${year}-${String(month).padStart(2, "0")}` }
     );
   }

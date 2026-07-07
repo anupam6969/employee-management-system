@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import api from "../lib/api";
 import { Loader2, AlertCircle } from "lucide-react";
 import { notify } from "../lib/notify";
+import { formatBusinessTime } from "../utils/timezone";
 
 export default function RFIDCardScanning() {
   const [cardNumber, setCardNumber] = useState("");
@@ -35,7 +36,7 @@ export default function RFIDCardScanning() {
       );
       setLastScan({
         employee: data.employee,
-        time: new Date().toLocaleTimeString(),
+        time: formatBusinessTime(new Date()),
         status: data.attendance?.status
       });
 

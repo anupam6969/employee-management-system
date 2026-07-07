@@ -3,6 +3,7 @@ import User from "../models/User.js";
 import { getLateMinutes, getShiftBoundsForDay, getShiftDayRange, getShiftTiming, isWithinShiftWindow } from "../utils/attendanceShift.js";
 import { isOfficialHolidayDate } from "../controllers/holidayController.js";
 import { isPayrollPeriodLocked } from "./payrollSettingsService.js";
+import { formatBusinessTime, getBusinessDayRange, getBusinessWeekday } from "../utils/timezone.js";
 
 const DUPLICATE_INTERVAL_MS = Number(process.env.ATTENDANCE_DUPLICATE_INTERVAL_MS || 300000);
 const LATE_GRACE_MINUTES = Number(process.env.ATTENDANCE_LATE_GRACE_MINUTES || 15);
@@ -14,11 +15,8 @@ export const calculateWorkMinutes = (checkIn, checkOut) => {
 };
 
 export const getDayRange = (value = new Date()) => {
-  const start = new Date(value);
-  start.setHours(0, 0, 0, 0);
-  const end = new Date(start);
-  end.setDate(end.getDate() + 1);
-  return { start, end };
+  // Query boundaries represent midnight-to-midnight in Asia/Kolkata, not on the Render host.
+  return getBusinessDayRange(value);
 };
 
 export const getTodayQuery = (userId, value = new Date(), shiftDetails = "") => {
@@ -35,7 +33,7 @@ export const hydrateAttendanceRecord = (id) => Attendance.findById(id)
 
 export const buildAttendanceMessage = (name = "Employee", eventName, record) => {
   const time = record.checkOut || record.checkIn || record.checkInRequestedAt || record.updatedAt || new Date();
-  const formattedTime = new Date(time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const formattedTime = formatBusinessTime(time);
 
   if (eventName === "approval_requested") return `${name} requested clock-in approval at ${formattedTime}`;
   if (eventName === "approval_rejected") return `${name}'s clock-in request was rejected`;
@@ -96,7 +94,8 @@ export const recordAttendance = async ({
 }) => {
   const normalizedAction = String(action || "checkin").toLowerCase();
   const now = new Date();
-  const isWeekend = now.getDay() === 0 || now.getDay() === 6;
+  const weekday = getBusinessWeekday(now);
+  const isWeekend = weekday === 0 || weekday === 6;
   const isHoliday = isWeekend ? false : await isOfficialHolidayDate(now);
 
   if (isWeekend || isHoliday) {

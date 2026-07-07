@@ -9,11 +9,13 @@ import Payroll from "../models/Payroll.js";
 import Feedback from "../models/Feedback.js";
 import { getProfileCompletion } from "../utils/employeeProfile.js";
 import { ensureMonthlyLeaveAccrual, serializeMonthlyLeaveBalance } from "../services/leaveAccrualService.js";
+import { getBusinessDateParts, getBusinessDayRange, getBusinessMonthRange, getBusinessWeekday, startOfBusinessDay } from "../utils/timezone.js";
 
 export const getDashboardSummary = async (req, res) => {
   const today = startOfDay();
   const onlineThreshold = new Date(Date.now() - 10 * 60 * 1000);
-  const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
+  const { year, month, day } = getBusinessDateParts(today);
+  const { start: monthStart } = getBusinessMonthRange(year, month);
   const [employees, onlineEmployees, pendingLeaveApprovals, upcomingHolidays, employeeList, pendingLeaves, departmentWiseEmployees, attendanceThisMonth, skillDistributionRaw, leavesTakenThisMonth, totalDocuments, payrollsProcessed, performanceAverageRaw, appreciationsThisMonth, openFeedbackCount] =
     await Promise.all([
       User.countDocuments({ role: "employee" }),
@@ -65,7 +67,7 @@ export const getDashboardSummary = async (req, res) => {
     .limit(6);
 
   const averageAttendancePercentage = employees
-    ? Math.round((attendanceThisMonth / employees / Math.max(today.getDate(), 1)) * 100)
+    ? Math.round((attendanceThisMonth / employees / Math.max(day, 1)) * 100)
     : 0;
 
   const departmentBreakdown = departmentWiseEmployees.map((item) => ({
@@ -108,9 +110,10 @@ export const getDashboardSummary = async (req, res) => {
 export const getEmployeeDashboardSummary = async (req, res) => {
   await ensureMonthlyLeaveAccrual(req.user.id);
   const today = startOfDay();
-  const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
-  const monthEnd = new Date(today.getFullYear(), today.getMonth() + 1, 0);
-  monthEnd.setHours(23, 59, 59, 999);
+  const currentPeriod = getBusinessDateParts(today);
+  const monthRange = getBusinessMonthRange(currentPeriod.year, currentPeriod.month);
+  const monthStart = monthRange.start;
+  const monthEnd = new Date(monthRange.end.getTime() - 1);
 
   const [employee, tasks, attendanceRecords, reports, holidays, approvedLeaves] = await Promise.all([
     User.findById(req.user.id).select("-password"),
@@ -240,19 +243,15 @@ export const getEmployeeDashboardSummary = async (req, res) => {
 };
 
 const startOfDay = () => {
-  const date = new Date();
-  date.setHours(0, 0, 0, 0);
-  return date;
+  return startOfBusinessDay();
 };
 
 const startOfDate = (value) => {
-  const date = new Date(value);
-  date.setHours(0, 0, 0, 0);
-  return date;
+  return getBusinessDayRange(value).start;
 };
 
 const isWeekend = (date) => {
-  const day = new Date(date).getDay();
+  const day = getBusinessWeekday(date);
   return day === 0 || day === 6;
 };
 
@@ -266,7 +265,7 @@ const getDatesBetween = (start, end) => {
 
   while (cursor <= finalDate) {
     dates.push(new Date(cursor));
-    cursor.setDate(cursor.getDate() + 1);
+    cursor.setTime(cursor.getTime() + 24 * 60 * 60 * 1000);
   }
 
   return dates;

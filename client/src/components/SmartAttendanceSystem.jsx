@@ -16,6 +16,7 @@ import {
   Volume2,
   XCircle
 } from "lucide-react";
+import { formatBusinessDateTime, formatBusinessTime } from "../utils/timezone";
 import { useTranslation } from "react-i18next";
 import { Pie, PieChart, ResponsiveContainer, Cell, Tooltip } from "recharts";
 import api from "../lib/api";
@@ -326,8 +327,8 @@ function SmartAttendanceLogs() {
         JSON.stringify(row.userId?.name || ""),
         JSON.stringify(methodLabels[row.method] || row.method || ""),
         JSON.stringify(row.status || ""),
-        JSON.stringify(row.checkIn ? new Date(row.checkIn).toLocaleString() : ""),
-        JSON.stringify(row.checkOut ? new Date(row.checkOut).toLocaleString() : "")
+        JSON.stringify(row.checkIn ? formatBusinessDateTime(row.checkIn) : ""),
+        JSON.stringify(row.checkOut ? formatBusinessDateTime(row.checkOut) : "")
       ].join(","))
     ].join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
@@ -383,8 +384,8 @@ function SmartAttendanceLogs() {
                   <td className="py-3 font-semibold text-slate-900 dark:text-white">{row.userId?.name || "Employee"}</td>
                   <td className="py-3">{methodLabels[row.method] || row.method}</td>
                   <td className="py-3"><Badge tone={row.status === "Late" ? "amber" : "emerald"}>{row.status}</Badge></td>
-                  <td className="py-3">{row.checkIn ? new Date(row.checkIn).toLocaleTimeString() : "-"}</td>
-                  <td className="py-3">{row.checkOut ? new Date(row.checkOut).toLocaleTimeString() : "-"}</td>
+                  <td className="py-3">{row.checkIn ? formatBusinessTime(row.checkIn) : "-"}</td>
+                  <td className="py-3">{row.checkOut ? formatBusinessTime(row.checkOut) : "-"}</td>
                 </tr>
               ))}
             </tbody>

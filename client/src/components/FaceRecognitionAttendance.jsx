@@ -3,6 +3,7 @@ import { useAuth } from "../context/AuthContext";
 import api from "../lib/api";
 import { Camera, Check, X, AlertCircle } from "lucide-react";
 import { notify } from "../lib/notify";
+import { formatBusinessTime } from "../utils/timezone";
 
 export default function FaceRecognitionAttendance() {
   const { user } = useAuth();
@@ -110,7 +111,7 @@ export default function FaceRecognitionAttendance() {
         headers: { "X-Frame-Data": imageData }
       });
 
-      notify.success(`Attendance marked successfully - ${action === "checkin" ? "Check-in" : "Check-out"} at ${new Date(data.checkIn || data.checkOut).toLocaleTimeString()}`);
+      notify.success(`Attendance marked successfully - ${action === "checkin" ? "Check-in" : "Check-out"} at ${formatBusinessTime(data.checkIn || data.checkOut)}`);
       
       setTimeout(() => {
         stopCamera();

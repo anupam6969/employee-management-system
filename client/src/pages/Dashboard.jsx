@@ -10,10 +10,12 @@ import getSocket from "../lib/socket";
 import { confirmAction, notify } from "../lib/notify";
 import { useAuth } from "../context/AuthContext";
 import StatCard, { statCardTone } from "../components/ui/StatCard";
+import { formatBusinessDate, formatBusinessTime, getBusinessDateKey, getBusinessDateParts } from "../utils/timezone";
 
-const todayKey = new Date().toISOString().slice(0, 10);
-const currentMonth = new Date().getMonth() + 1;
-const currentYear = new Date().getFullYear();
+const todayKey = getBusinessDateKey();
+const currentBusinessDate = getBusinessDateParts();
+const currentMonth = currentBusinessDate.month;
+const currentYear = currentBusinessDate.year;
 
 export default function Dashboard() {
   const { user } = useAuth();
@@ -137,7 +139,7 @@ function EmployeeDashboard() {
 }
 
 function EmployeeHolidayCalendar({ days, holidays }) {
-  const monthLabel = new Date().toLocaleDateString(undefined, { month: "long", year: "numeric" });
+  const monthLabel = formatBusinessDate(new Date(), { month: "long", year: "numeric" });
 
   return (
     <section className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.65fr)_minmax(320px,0.85fr)]">
@@ -242,7 +244,7 @@ function attendanceRate(stats = {}) {
 
 function formatClock(value) {
   if (!value) return "--";
-  return new Date(value).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return formatBusinessTime(value);
 }
 
 function formatAssignedShift(value = "") {

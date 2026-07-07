@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import api from "../lib/api";
 import { Calendar, Clock, User, Smartphone, Fingerprint, CreditCard } from "lucide-react";
+import { formatBusinessDate, formatBusinessTime } from "../utils/timezone";
 
 const METHOD_ICONS = {
   face_recognition: Smartphone,
@@ -52,11 +53,11 @@ export default function AttendanceHistory() {
 
   const formatTime = (date) => {
     if (!date) return "-";
-    return new Date(date).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    return formatBusinessTime(date);
   };
 
   const formatDate = (date) => {
-    return new Date(date).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
+    return formatBusinessDate(date, { month: "short", day: "numeric", year: "numeric" });
   };
 
   const getMethodLabel = (method) => {

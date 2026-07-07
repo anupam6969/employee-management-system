@@ -1,5 +1,6 @@
 import fs from "fs";
 import path from "path";
+import { getBusinessMinutes } from "./timezone.js";
 
 /**
  * Face Recognition Utility Module
@@ -203,14 +204,12 @@ export const saveFaceImage = async (imageData, userId, attendanceType = "checkin
  * Calculate attendance status based on check-in time
  */
 export const calculateAttendanceStatus = (checkInTime, lateThresholdMinutes = 15) => {
-  const hour = checkInTime.getHours();
-  const minutes = checkInTime.getMinutes();
-
   // Assume office hours start at 9:00 AM
   const officeStartHour = 9;
   const officeStartMinutes = 0;
 
-  const checkInMinutes = hour * 60 + minutes;
+  // Interpret the check-in clock in IST instead of the Render process timezone.
+  const checkInMinutes = getBusinessMinutes(checkInTime);
   const officeStartTotalMinutes = officeStartHour * 60 + officeStartMinutes;
 
   const lateMinutes = checkInMinutes - officeStartTotalMinutes;

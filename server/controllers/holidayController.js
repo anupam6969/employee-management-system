@@ -1,14 +1,14 @@
 import Holiday from "../models/Holiday.js";
+import { getBusinessDateKey, getBusinessDateParts, getBusinessDayRange, getBusinessMonthRange, startOfBusinessDay } from "../utils/timezone.js";
 
 export const getHolidays = async (req, res) => {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const year = Number(req.query.year || today.getFullYear());
+  const today = startOfBusinessDay();
+  const year = Number(req.query.year || getBusinessDateParts(today).year);
 
   const query = req.query.all === "true"
     ? {}
     : req.query.year
-      ? { date: { $gte: new Date(year, 0, 1), $lte: new Date(year, 11, 31, 23, 59, 59, 999) } }
+      ? { date: { $gte: getBusinessMonthRange(year, 1).start, $lt: getBusinessMonthRange(year + 1, 1).start } }
       : { date: { $gte: today } };
 
   const holidays = await Holiday.find(query).sort({ date: 1 });
@@ -18,15 +18,13 @@ export const getHolidays = async (req, res) => {
 
 export const isOfficialHolidayDate = async (value = new Date()) => {
   const date = new Date(value);
-  const key = localDateKey(date);
-  const start = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
-  const end = new Date(start);
-  end.setUTCDate(end.getUTCDate() + 1);
+  const key = getBusinessDateKey(date);
+  const { start, end } = getBusinessDayRange(date);
 
   const storedHoliday = await Holiday.exists({ date: { $gte: start, $lt: end } });
   if (storedHoliday) return true;
 
-  return getIndianNationalHolidays(date.getFullYear())
+  return getIndianNationalHolidays(getBusinessDateParts(date).year)
     .some((holiday) => dateKey(holiday.date) === key);
 };
 
@@ -108,11 +106,6 @@ const getIndianNationalHolidays = (year) => [
 ];
 
 const dateKey = (value) => new Date(value).toISOString().slice(0, 10);
-
-const localDateKey = (value) => {
-  const date = new Date(value);
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-};
 
 const parseHolidayDate = (value) => {
   const match = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);

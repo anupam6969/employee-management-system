@@ -1,4 +1,5 @@
 import PayrollSettings from "../models/PayrollSettings.js";
+import { getCurrentBusinessMonth } from "../utils/timezone.js";
 
 export const DEFAULT_PAYROLL_SETTINGS = {
   key: "default",
@@ -31,9 +32,8 @@ export const getPayrollSettings = async () => PayrollSettings.findOneAndUpdate(
 );
 
 export const isPayrollPeriodLocked = async (value = new Date()) => {
-  const date = new Date(value);
-  const month = date.getMonth() + 1;
-  const year = date.getFullYear();
+  // Payroll periods follow the Indian business calendar even when Render runs in UTC.
+  const { month, year } = getCurrentBusinessMonth(value);
   const settings = await getPayrollSettings();
   return settings.lockedPeriods.some((period) => period.month === month && period.year === year);
 };

@@ -12,6 +12,7 @@ import Skeleton from "../components/ui/Skeleton";
 import { useAuth } from "../context/AuthContext";
 import { notify } from "../lib/notify";
 import StatCard, { statCardTone } from "../components/ui/StatCard";
+import { formatBusinessDate, getBusinessDateKey, getBusinessDateParts } from "../utils/timezone";
 
 const tabs = ["Overview", "Employees", "Payroll Runs", "Payslips", "Settings"];
 const inputClass = "h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 outline-none transition focus:border-blue-300 focus:ring-2 focus:ring-blue-100 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100";
@@ -20,10 +21,10 @@ const searchInputClass = "h-10 w-full bg-transparent text-sm font-semibold text-
 export default function Payroll() {
   const { user } = useAuth();
   const isAdmin = String(user?.role || "").toLowerCase() === "admin";
-  const now = new Date();
+  const now = getBusinessDateParts();
   const [activeTab, setActiveTab] = useState("Overview");
-  const [month, setMonth] = useState(now.getMonth() + 1);
-  const [year, setYear] = useState(now.getFullYear());
+  const [month, setMonth] = useState(now.month);
+  const [year, setYear] = useState(now.year);
   const [summary, setSummary] = useState(null);
   const [employees, setEmployees] = useState([]);
   const [runs, setRuns] = useState([]);
@@ -705,7 +706,7 @@ function labelize(value) { return String(value).replace(/([A-Z])/g, " $1").repla
 function initials(name = "Employee") { return String(name).split(" ").filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "EM"; }
 function setPayrollCurrency(value) { if (typeof window !== "undefined") window.localStorage.setItem("payrollCurrency", value || "INR"); }
 function currency(value) { const code = typeof window === "undefined" ? "INR" : window.localStorage.getItem("payrollCurrency") || "INR"; return new Intl.NumberFormat("en-IN", { style: "currency", currency: code }).format(Number(value || 0)); }
-function shortDate(value) { if (!value) return "--"; return new Date(value).toLocaleDateString("en-US", { month: "short", day: "numeric" }); }
-function fullDate(year, month, day) { return new Date(year, month - 1, day).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }); }
-function monthName(month) { return new Date(2026, Number(month) - 1, 1).toLocaleDateString("en-US", { month: "long" }); }
-function dateKey(value) { return new Date(value).toISOString().slice(0, 10); }
+function shortDate(value) { if (!value) return "--"; return formatBusinessDate(value, { month: "short", day: "numeric" }); }
+function fullDate(year, month, day) { return formatBusinessDate(new Date(Date.UTC(year, month - 1, day, 12)), { weekday: "short", month: "short", day: "numeric" }); }
+function monthName(month) { return formatBusinessDate(new Date(Date.UTC(2026, Number(month) - 1, 1, 12)), { month: "long" }); }
+function dateKey(value) { return getBusinessDateKey(value); }

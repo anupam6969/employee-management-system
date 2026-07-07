@@ -2,6 +2,7 @@ import Report from "../models/Report.js";
 import Attendance from "../models/Attendance.js";
 import Leave from "../models/Leave.js";
 import Payroll from "../models/Payroll.js";
+import { getBusinessMonthRange, getCurrentBusinessMonth } from "../utils/timezone.js";
 
 export const getReports = async (req, res) => {
   const filter = {};
@@ -63,11 +64,10 @@ export const deleteReport = async (req, res) => {
 };
 
 const getMonthlyData = async (month, year) => {
-  const start = new Date(year, month - 1, 1);
-  const end = new Date(year, month, 0, 23, 59, 59, 999);
+  const { start, end } = getBusinessMonthRange(year, month);
   const [attendance, leaves, payrolls] = await Promise.all([
-    Attendance.find({ createdAt: { $gte: start, $lte: end } }).populate({ path: "userId", select: "name department" }),
-    Leave.find({ createdAt: { $gte: start, $lte: end } }).populate({ path: "employee", select: "name department" }),
+    Attendance.find({ createdAt: { $gte: start, $lt: end } }).populate({ path: "userId", select: "name department" }),
+    Leave.find({ createdAt: { $gte: start, $lt: end } }).populate({ path: "employee", select: "name department" }),
     Payroll.find({ year, month }).populate({ path: "employee", select: "name department" })
   ]);
 
@@ -125,9 +125,9 @@ const toPdfBuffer = (summary, month, year) => {
 };
 
 export const getMonthlyReport = async (req, res) => {
-  const now = new Date();
-  const month = Number(req.query.month || now.getMonth() + 1);
-  const year = Number(req.query.year || now.getFullYear());
+  const currentPeriod = getCurrentBusinessMonth();
+  const month = Number(req.query.month || currentPeriod.month);
+  const year = Number(req.query.year || currentPeriod.year);
   const format = req.query.format || "json";
   const data = await getMonthlyData(month, year);
   const summary = buildSummary(data);

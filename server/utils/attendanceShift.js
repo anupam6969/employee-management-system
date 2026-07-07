@@ -1,3 +1,5 @@
+import { businessDateTimeToUtc, getBusinessDateParts, getBusinessMinutes, startOfBusinessDay } from "./timezone.js";
+
 const DEFAULT_SHIFT = {
   key: "day",
   label: "Day Shift",
@@ -21,8 +23,6 @@ const SHIFTS = {
   }
 };
 
-const minutesFromMidnight = (date) => date.getHours() * 60 + date.getMinutes();
-
 export const getAttendanceShift = (shiftDetails = "") => {
   const normalized = String(shiftDetails || "").trim().toLowerCase();
   if (normalized.includes("us shift") || normalized === "us") return SHIFTS.us;
@@ -37,9 +37,8 @@ export const getShiftTiming = (shiftDetails = "") => {
 };
 
 export const isWithinShiftWindow = (value = new Date(), shiftDetails = "") => {
-  const date = new Date(value);
   const shift = getAttendanceShift(shiftDetails);
-  const currentMinutes = minutesFromMidnight(date);
+  const currentMinutes = getBusinessMinutes(value);
 
   if (shift.endMinutes < shift.startMinutes) {
     return currentMinutes >= shift.startMinutes || currentMinutes <= shift.endMinutes;
@@ -49,9 +48,8 @@ export const isWithinShiftWindow = (value = new Date(), shiftDetails = "") => {
 };
 
 export const getLateMinutes = (value = new Date(), shiftDetails = "") => {
-  const checkIn = new Date(value);
   const shift = getAttendanceShift(shiftDetails);
-  const currentMinutes = minutesFromMidnight(checkIn);
+  const currentMinutes = getBusinessMinutes(value);
   const overnight = shift.endMinutes < shift.startMinutes;
 
   if (overnight && currentMinutes <= shift.endMinutes) {
@@ -62,28 +60,23 @@ export const getLateMinutes = (value = new Date(), shiftDetails = "") => {
 };
 
 export const getShiftDayRange = (value = new Date(), shiftDetails = "") => {
-  const date = new Date(value);
   const shift = getAttendanceShift(shiftDetails);
-  const currentMinutes = minutesFromMidnight(date);
+  const currentMinutes = getBusinessMinutes(value);
+  let start = startOfBusinessDay(value);
 
   if (shift.endMinutes < shift.startMinutes && currentMinutes <= shift.endMinutes) {
-    date.setDate(date.getDate() - 1);
+    start = new Date(start.getTime() - 24 * 60 * 60 * 1000);
   }
 
-  date.setHours(0, 0, 0, 0);
-  const end = new Date(date);
-  end.setDate(end.getDate() + 1);
-  return { start: date, end };
+  return { start, end: new Date(start.getTime() + 24 * 60 * 60 * 1000) };
 };
 
 export const getShiftBoundsForDay = (shiftDay = new Date(), shiftDetails = "") => {
   const shift = getAttendanceShift(shiftDetails);
-  const start = new Date(shiftDay);
-  start.setHours(Math.floor(shift.startMinutes / 60), shift.startMinutes % 60, 0, 0);
-
-  const end = new Date(shiftDay);
-  end.setHours(Math.floor(shift.endMinutes / 60), shift.endMinutes % 60, 0, 0);
-  if (shift.endMinutes <= shift.startMinutes) end.setDate(end.getDate() + 1);
+  const { year, month, day } = getBusinessDateParts(shiftDay);
+  const start = businessDateTimeToUtc(year, month, day, Math.floor(shift.startMinutes / 60), shift.startMinutes % 60);
+  let end = businessDateTimeToUtc(year, month, day, Math.floor(shift.endMinutes / 60), shift.endMinutes % 60);
+  if (shift.endMinutes <= shift.startMinutes) end = new Date(end.getTime() + 24 * 60 * 60 * 1000);
 
   return { start, end };
 };

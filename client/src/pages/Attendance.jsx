@@ -58,6 +58,7 @@ import { confirmAction, notify } from "../lib/notify";
 import { useAuth } from "../context/AuthContext";
 import { formatDate, formatTime } from "../utils/format";
 import { statusTone } from "../utils/statusTone";
+import { formatBusinessDate, getBusinessDateKey, getBusinessDateParts, getBusinessMinutes, getBusinessMonthKey } from "../utils/timezone";
 
 const attendanceShifts = {
   day: { label: "Day Shift", startMinutes: 10 * 60, endMinutes: 18 * 60 },
@@ -477,7 +478,7 @@ export default function Attendance() {
               </div>
 
               <div className="mt-6 max-w-4xl">
-                <p className="text-sm font-semibold text-blue-100">{new Date().toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric", year: "numeric" })}</p>
+                <p className="text-sm font-semibold text-blue-100">{formatBusinessDate(new Date(), { weekday: "long", month: "short", day: "numeric", year: "numeric" })}</p>
                 <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-5xl">
                   Real-time attendance, work hours, and shift health in one place.
                 </h1>
@@ -645,7 +646,7 @@ export default function Attendance() {
               eyebrow="Calendar"
               title="Attendance Calendar"
               description="Clickable month heatmap for present, absent, leave, holiday, and late entry states."
-              actions={<Badge tone="blue">{new Date().toLocaleDateString(undefined, { month: "long", year: "numeric" })}</Badge>}
+              actions={<Badge tone="blue">{formatBusinessDate(new Date(), { month: "long", year: "numeric" })}</Badge>}
             />
             <AttendanceCalendar days={calendarDays} onSelect={(day) => setSelectedDate(normalizeDate(day.date).toDateString())} />
             <div className="mt-5 flex flex-wrap gap-3 text-xs font-semibold text-slate-500 dark:text-slate-400">
@@ -974,7 +975,7 @@ function AdminControls({ employees, manualUserId, setManualUserId, submitting, o
 }
 
 function AdminAttendanceConsole({ employees, adminName }) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = getBusinessDateKey();
   const currentMonth = today.slice(0, 7);
   const [activeTab, setActiveTab] = useState("overview");
   const [attendanceDate, setAttendanceDate] = useState(today);
@@ -1567,13 +1568,11 @@ function capitalize(value = "") {
 function formatMonthPeriod(period = "") {
   const [year, month] = period.split("-").map(Number);
   if (!year || !month) return "Monthly history";
-  return new Date(year, month - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" });
+  return formatBusinessDate(new Date(Date.UTC(year, month - 1, 1, 12)), { month: "long", year: "numeric" });
 }
 
 function getMonthKey(value) {
-  const date = value ? new Date(value) : new Date();
-  if (Number.isNaN(date.getTime())) return getMonthKey(new Date());
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+  return getBusinessMonthKey(value || new Date());
 }
 
 function buildMonthOptions(records = []) {
@@ -2211,7 +2210,7 @@ function isLateRecord(record) {
   if (!record?.checkIn) return false;
   const checkIn = new Date(record.checkIn);
   const shift = getShiftConfig(getRecordShiftDetails(record));
-  const currentMinutes = checkIn.getHours() * 60 + checkIn.getMinutes();
+  const currentMinutes = getBusinessMinutes(checkIn);
   const overnightLateMinutes = shift.overnight && currentMinutes <= shift.endMinutes
     ? currentMinutes + 24 * 60 - shift.startMinutes
     : Math.max(0, currentMinutes - shift.startMinutes);
@@ -2225,11 +2224,11 @@ function isCurrentShiftDay(record) {
   const shiftDate = new Date(value);
   const now = new Date();
 
-  if (shift.overnight && now.getHours() * 60 + now.getMinutes() <= shift.endMinutes) {
-    now.setDate(now.getDate() - 1);
+  let nowKey = getBusinessDateKey(now);
+  if (shift.overnight && getBusinessMinutes(now) <= shift.endMinutes) {
+    nowKey = getBusinessDateKey(new Date(now.getTime() - 24 * 60 * 60 * 1000));
   }
-
-  return normalizeDate(shiftDate).toDateString() === normalizeDate(now).toDateString();
+  return getBusinessDateKey(shiftDate) === nowKey;
 }
 
 function getRecordShiftDetails(record) {
@@ -2259,15 +2258,13 @@ function formatShiftTiming(shiftDetails = "") {
 }
 
 function isWithinAssignedShiftWindow(value = new Date(), shift = attendanceShifts.day) {
-  const date = new Date(value);
-  const currentMinutes = date.getHours() * 60 + date.getMinutes();
+  const currentMinutes = getBusinessMinutes(value);
   if (shift.overnight) return currentMinutes >= shift.startMinutes || currentMinutes <= shift.endMinutes;
   return currentMinutes >= shift.startMinutes && currentMinutes <= shift.endMinutes;
 }
 
 function getShiftLateMinutes(value = new Date(), shift = attendanceShifts.day) {
-  const date = new Date(value);
-  let currentMinutes = date.getHours() * 60 + date.getMinutes();
+  let currentMinutes = getBusinessMinutes(value);
   if (shift.overnight && currentMinutes <= shift.endMinutes) currentMinutes += 24 * 60;
   return Math.max(0, currentMinutes - shift.startMinutes);
 }
@@ -2275,8 +2272,9 @@ function getShiftLateMinutes(value = new Date(), shift = attendanceShifts.day) {
 function normalizeDate(value) {
   const date = value ? new Date(value) : new Date();
   if (Number.isNaN(date.getTime())) return normalizeDate(new Date());
-  date.setHours(0, 0, 0, 0);
-  return date;
+  const { year, month, day } = getBusinessDateParts(date);
+  // UTC midnight is used only as a stable, timezone-neutral calendar token in the UI.
+  return new Date(Date.UTC(year, month - 1, day));
 }
 
 function uniqueByEmployee(records = []) {
@@ -2314,9 +2312,9 @@ function estimateLeaveCount(totalEmployees, todayRecords) {
 }
 
 function buildCalendar(records = [], selectedDate) {
-  const today = new Date();
-  const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
-  const monthEnd = new Date(today.getFullYear(), today.getMonth() + 1, 0);
+  const todayParts = getBusinessDateParts();
+  const monthStart = new Date(Date.UTC(todayParts.year, todayParts.month - 1, 1));
+  const monthEnd = new Date(Date.UTC(todayParts.year, todayParts.month, 0));
   const recordMap = new Map();
   records.forEach((record) => {
     const key = normalizeDate(getRecordDate(record)).toDateString();
@@ -2326,7 +2324,7 @@ function buildCalendar(records = [], selectedDate) {
   });
   const days = [];
 
-  for (let i = 0; i < monthStart.getDay(); i += 1) {
+  for (let i = 0; i < monthStart.getUTCDay(); i += 1) {
     days.push({ key: `blank-${i}`, blank: true });
   }
 
@@ -2334,7 +2332,7 @@ function buildCalendar(records = [], selectedDate) {
   while (cursor <= monthEnd) {
     const keyDate = normalizeDate(cursor);
     const dayRecords = recordMap.get(keyDate.toDateString()) || [];
-    const weekend = keyDate.getDay() === 0 || keyDate.getDay() === 6;
+    const weekend = keyDate.getUTCDay() === 0 || keyDate.getUTCDay() === 6;
     let status = "working";
     if (dayRecords.length) status = dayRecords.some(isLateRecord) ? "late" : "present";
     else if (weekend) status = "holiday";
@@ -2346,7 +2344,7 @@ function buildCalendar(records = [], selectedDate) {
       status,
       selected: keyDate.toDateString() === selectedDate
     });
-    cursor.setDate(cursor.getDate() + 1);
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
   }
 
   return days;
@@ -2356,7 +2354,7 @@ function buildWorkHourTrend(records = []) {
   const source = records.slice(0, 10).reverse();
   if (!source.length) return fallbackSeries("hours", 10, 7);
   return source.map((record) => ({
-    label: new Date(getRecordDate(record)).toLocaleDateString(undefined, { day: "2-digit" }),
+    label: formatBusinessDate(getRecordDate(record), { day: "2-digit" }),
     hours: Number(durationToHours(getWorkingDuration(record)).toFixed(1))
   }));
 }
@@ -2372,7 +2370,7 @@ function buildAttendanceTrend(records = []) {
     grouped.set(key, row);
   });
   const rows = Array.from(grouped.values()).sort((a, b) => a.date - b.date).slice(-10).map((row) => ({
-    label: row.date.toLocaleDateString(undefined, { weekday: "short" }),
+    label: formatBusinessDate(row.date, { weekday: "short" }),
     present: row.present,
     late: row.late,
     absent: row.absent,

@@ -6,6 +6,7 @@ import { calculateWorkMinutes, deriveStatus, emitAttendanceEvent, getDayRange, r
 import { getLateMinutes } from "../utils/attendanceShift.js";
 import { isPayrollPeriodLocked } from "../services/payrollSettingsService.js";
 import mongoose from "mongoose";
+import { getBusinessMonthRange, getCurrentBusinessMonth, parseBusinessDate } from "../utils/timezone.js";
 
 const FACE_MATCH_THRESHOLD = Number(process.env.FACE_MATCH_THRESHOLD || 0.86);
 const VOICE_COMMANDS = ["mark my attendance", "मेरी उपस्थिति दर्ज करें", "marquer ma présence", "marcar mi asistencia"];
@@ -249,7 +250,7 @@ export const getAttendance = async (req, res) => {
   }
 
   if (req.query.date) {
-    const { start, end } = getDayRange(new Date(req.query.date));
+    const { start, end } = getDayRange(parseBusinessDate(req.query.date));
     filter.date = { $gte: start, $lt: end };
   }
 
@@ -280,7 +281,7 @@ export const patchAttendanceRecord = async (req, res) => {
     return res.status(400).json({ message: "Status must be Present, Absent, or On Leave" });
   }
 
-  const { start } = getDayRange(req.body.date ? new Date(req.body.date) : new Date());
+  const { start } = getDayRange(req.body.date ? parseBusinessDate(req.body.date) : new Date());
   if (await isPayrollPeriodLocked(start)) {
     return res.status(409).json({ message: "Attendance is locked because payroll has already been processed for this month." });
   }
@@ -346,8 +347,8 @@ export const getCheckInApprovalRequests = async (req, res) => {
 
   if (req.query.from || req.query.to) {
     filter.date = {};
-    if (req.query.from) filter.date.$gte = getDayRange(new Date(req.query.from)).start;
-    if (req.query.to) filter.date.$lt = getDayRange(new Date(req.query.to)).end;
+    if (req.query.from) filter.date.$gte = getDayRange(parseBusinessDate(req.query.from)).start;
+    if (req.query.to) filter.date.$lt = getDayRange(parseBusinessDate(req.query.to)).end;
   }
 
   let requests = await Attendance.find(filter)
@@ -420,17 +421,16 @@ export const patchCheckInApprovalRequest = async (req, res) => {
 };
 
 export const getAttendanceSummary = async (req, res) => {
-  const today = new Date();
-  const month = Number(req.query.month ?? today.getMonth() + 1);
-  const year = Number(req.query.year ?? today.getFullYear());
+  const currentPeriod = getCurrentBusinessMonth();
+  const month = Number(req.query.month ?? currentPeriod.month);
+  const year = Number(req.query.year ?? currentPeriod.year);
   const userId = getScopedUserId(req, req.query);
 
   if (!Number.isInteger(month) || month < 1 || month > 12 || !Number.isInteger(year) || year < 2000 || year > 9999) {
     return res.status(400).json({ message: "A valid month and year are required" });
   }
 
-  const monthStart = new Date(year, month - 1, 1);
-  const monthEnd = new Date(year, month, 1);
+  const { start: monthStart, end: monthEnd } = getBusinessMonthRange(year, month);
   const filter = { date: { $gte: monthStart, $lt: monthEnd } };
 
   if (userId) {
@@ -469,7 +469,7 @@ export const getAttendanceSummary = async (req, res) => {
 };
 
 export const getAttendanceAnalytics = async (req, res) => {
-  const { start, end } = getDayRange(req.query.date ? new Date(req.query.date) : new Date());
+  const { start, end } = getDayRange(req.query.date ? parseBusinessDate(req.query.date) : new Date());
   const filter = { date: { $gte: start, $lt: end } };
   const userId = getScopedUserId(req, req.query);
 
@@ -499,9 +499,7 @@ export const getAttendanceAnalytics = async (req, res) => {
 };
 
 const startOfDate = (value) => {
-  const date = new Date(value);
-  date.setHours(0, 0, 0, 0);
-  return date;
+  return getDayRange(value).start;
 };
 
 const escapeRegExp = (value = "") => String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
