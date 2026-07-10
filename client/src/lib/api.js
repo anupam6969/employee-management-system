@@ -1,5 +1,6 @@
 import axios from "axios";
 import { getApiErrorMessage, notify } from "./notify";
+import { notifyAttendanceChanged } from "./attendanceEvents";
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || "http://localhost:5000/api",
@@ -17,7 +18,20 @@ const notifySessionExpired = () => {
 };
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    const method = String(response.config?.method || "get").toLowerCase();
+    const path = String(response.config?.url || "").split("?")[0];
+    const changesAttendance = method !== "get" && (
+      (path.startsWith("/attendance") && path !== "/attendance/face/enroll") ||
+      path === "/rfid/scan"
+    );
+
+    if (changesAttendance) {
+      notifyAttendanceChanged({ method, path, record: response.data?.record || response.data?.attendance || response.data });
+    }
+
+    return response;
+  },
   async (error) => {
     const originalRequest = error.config;
 

@@ -2,7 +2,7 @@ import Attendance from "../models/Attendance.js";
 import User from "../models/User.js";
 import Notification from "../models/Notification.js";
 import { cosineSimilarity, hasBasicLiveness } from "../utils/faceMatch.js";
-import { calculateWorkMinutes, deriveStatus, emitAttendanceEvent, getDayRange, recordAttendance } from "../services/attendanceService.js";
+import { calculateWorkMinutes, deriveStatus, emitAttendanceEvent, getDayRange, getTodayQuery, recordAttendance } from "../services/attendanceService.js";
 import { getLateMinutes } from "../utils/attendanceShift.js";
 import { isPayrollPeriodLocked } from "../services/payrollSettingsService.js";
 import mongoose from "mongoose";
@@ -249,7 +249,15 @@ export const getAttendance = async (req, res) => {
     filter.userId = userId;
   }
 
-  if (req.query.date) {
+  if (String(req.query.today || "").toLowerCase() === "true") {
+    if (userId) {
+      const employee = await User.findById(userId).select("shiftDetails");
+      filter.date = getTodayQuery(userId, new Date(), employee?.shiftDetails).date;
+    } else {
+      const { start, end } = getDayRange(new Date());
+      filter.date = { $gte: start, $lt: end };
+    }
+  } else if (req.query.date) {
     const { start, end } = getDayRange(parseBusinessDate(req.query.date));
     filter.date = { $gte: start, $lt: end };
   }

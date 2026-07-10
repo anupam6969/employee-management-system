@@ -59,6 +59,7 @@ import { useAuth } from "../context/AuthContext";
 import { formatDate, formatTime } from "../utils/format";
 import { statusTone } from "../utils/statusTone";
 import { formatBusinessDate, getBusinessDateKey, getBusinessDateParts, getBusinessMinutes, getBusinessMonthKey } from "../utils/timezone";
+import { attendanceChangedEvent } from "../lib/attendanceEvents";
 
 const attendanceShifts = {
   day: { label: "Day Shift", startMinutes: 10 * 60, endMinutes: 18 * 60 },
@@ -89,6 +90,7 @@ export default function Attendance() {
   const [employees, setEmployees] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [attendanceError, setAttendanceError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -110,19 +112,33 @@ export default function Attendance() {
   const loadAttendance = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     if (silent) setRefreshing(true);
-    const requests = [api.get("/attendance"), api.get("/attendance/summary")];
-    if (isAdmin) requests.push(api.get("/employees"));
 
     try {
-      const [historyRes, summaryRes, employeesRes] = await Promise.all(requests);
-      setHistory(historyRes.data || []);
-      setSummary(summaryRes.data || null);
-      if (employeesRes) {
+      if (isAdmin) {
+        const [historyRes, summaryRes, employeesRes] = await Promise.all([
+          api.get("/attendance"),
+          api.get("/attendance/summary"),
+          api.get("/employees")
+        ]);
+        setHistory(historyRes.data || []);
+        setSummary(summaryRes.data || null);
         setEmployees(employeesRes.data || []);
         setManualUserId((current) => current || employeesRes.data?.[0]?._id || "");
+      } else {
+        const [todayRes, historyRes, summaryRes] = await Promise.all([
+          api.get("/attendance", { params: { today: "true" } }),
+          api.get("/attendance"),
+          api.get("/attendance/summary")
+        ]);
+        setHistory(mergeAttendanceRecords(todayRes.data || [], historyRes.data || []));
+        setSummary(summaryRes.data || null);
       }
+      setAttendanceError("");
       setLastRefresh(new Date());
-    } catch {
+    } catch (error) {
+      setHistory([]);
+      setSummary(null);
+      if (!isAdmin) setAttendanceError(error?.response?.data?.message || error?.message || "Unable to load attendance.");
       // API errors are surfaced by the global notification interceptor.
     } finally {
       setLoading(false);
@@ -135,6 +151,13 @@ export default function Attendance() {
     loadAttendance();
     const refresh = setInterval(() => loadAttendance(true), 30000);
     return () => clearInterval(refresh);
+  }, [loadAttendance]);
+
+  useEffect(() => {
+    // Refresh immediately after any successful same-tab check-in, checkout, scan, or approval.
+    const handleLocalAttendanceChange = () => loadAttendance(true);
+    window.addEventListener(attendanceChangedEvent, handleLocalAttendanceChange);
+    return () => window.removeEventListener(attendanceChangedEvent, handleLocalAttendanceChange);
   }, [loadAttendance]);
 
   useEffect(() => {
@@ -188,7 +211,7 @@ export default function Attendance() {
     if (isAdmin) return String(getRecordEmployeeId(record)) === String(user?._id || user?.id);
     return true;
   }), [history, isAdmin, user]);
-  const today = currentUserRecords.find((record) => isCurrentShiftDay(record)) || currentUserRecords[0];
+  const today = currentUserRecords.find((record) => isCurrentShiftDay(record)) || null;
   const activeTodayRecords = useMemo(() => todayRecords.filter((record) => record.checkIn && !record.checkOut), [todayRecords]);
   const completedTodayRecords = useMemo(() => todayRecords.filter((record) => record.checkIn && record.checkOut), [todayRecords]);
   const pendingClockInRequests = useMemo(() => history.filter((record) => isPendingClockIn(record)), [history]);
@@ -286,7 +309,6 @@ export default function Attendance() {
       const payload = { action };
       if (userId) payload.userId = userId;
       const { data } = await api.post("/attendance", payload);
-      await loadAttendance(true);
       const successMessage = data?.message || (action === "checkin" ? "Clocked in successfully. Attendance is live." : "Clocked out successfully. Work session saved.");
       if (data?.record?.approvalStatus === "pending" || data?.attendance?.approvalStatus === "pending") notify.info(successMessage);
       else notify.success(successMessage);
@@ -310,7 +332,6 @@ export default function Attendance() {
     setSubmitting(true);
     try {
       await api.patch(`/attendance/${record._id}/review`, { decision });
-      await loadAttendance(true);
       notify[decision === "approved" ? "success" : "warning"](decision === "approved" ? "Clock-in request approved." : "Clock-in request rejected.");
     } catch {
       // API errors are surfaced by the global notification interceptor.
@@ -383,6 +404,8 @@ export default function Attendance() {
               <Skeleton className="h-72" />
               <Skeleton className="h-72" />
             </div>
+          ) : attendanceError ? (
+            <AttendanceLoadError message={attendanceError} refreshing={refreshing} onRetry={() => loadAttendance(true)} />
           ) : (
             <>
               <Motion.section variants={itemMotion} className="grid gap-5 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
@@ -526,7 +549,7 @@ export default function Attendance() {
         </Motion.section>
 
 
-        <SmartAttendanceSystem onAttendanceMarked={() => loadAttendance(true)} />
+        <SmartAttendanceSystem />
 
         {!isAdmin && (
           <EmployeeApprovalPanel
@@ -882,6 +905,19 @@ function ClockPanel({ today, clockedIn, workingHours, progress, submitting, pend
         <StatusTile label="Ended" value={formatTime(today?.checkOut)} />
       </div>
     </div>
+  );
+}
+
+function AttendanceLoadError({ message, refreshing, onRetry }) {
+  return (
+    <Card className="p-5 sm:p-6">
+      <EmptyState
+        icon={AlertTriangle}
+        title="Unable to load today's attendance"
+        description={message || "Attendance status could not be confirmed. Retry before clocking in or out."}
+        action={<Button disabled={refreshing} onClick={onRetry} icon={RefreshCw}>{refreshing ? "Retrying..." : "Retry"}</Button>}
+      />
+    </Card>
   );
 }
 
@@ -2089,6 +2125,15 @@ function upsertAttendanceRecord(records = [], nextRecord) {
     : [nextRecord, ...records];
 
   return nextRecords.sort((a, b) => new Date(getRecordDate(b) || 0) - new Date(getRecordDate(a) || 0));
+}
+
+function mergeAttendanceRecords(...groups) {
+  const byId = new Map();
+  groups.flat().forEach((record) => {
+    const key = String(record?._id || record?.createdAt || "");
+    if (key) byId.set(key, record);
+  });
+  return Array.from(byId.values()).sort((a, b) => new Date(getRecordDate(b) || 0) - new Date(getRecordDate(a) || 0));
 }
 
 function buildActivityEvent(event = {}) {

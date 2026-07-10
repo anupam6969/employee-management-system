@@ -2,11 +2,12 @@ import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
 import api from "../lib/api";
 
 export const fetchAttendanceDashboard = createAsyncThunk("attendance/fetchDashboard", async () => {
-  const [historyRes, summaryRes] = await Promise.all([
+  const [todayRes, historyRes, summaryRes] = await Promise.all([
+    api.get("/attendance", { params: { today: "true" } }),
     api.get("/attendance"),
     api.get("/attendance/summary")
   ]);
-  const today = historyRes.data?.[0] || null;
+  const today = todayRes.data?.[0] || null;
   return { today, history: historyRes.data || [], summary: summaryRes.data || null };
 });
 
@@ -33,6 +34,9 @@ const attendanceSlice = createSlice({
       })
       .addCase(fetchAttendanceDashboard.rejected, (state, action) => {
         state.loading = false;
+        state.today = null;
+        state.history = [];
+        state.summary = null;
         state.error = action.error.message || "Unable to load attendance";
       });
   }
