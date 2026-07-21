@@ -1,12 +1,23 @@
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap");
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root {
-  color: #0f172a;
-  background: #f8fafc;
+  --paper: #F5F3EE;
+  --ink: #171A21;
+  --ink-muted: #6B6858;
+  --ink-faint: #8A8778;
+  --card: #FFFFFF;
+  --border: #E3DFD4;
+  --accent: #C1752E;
+  --success: #3F7D58;
+  --danger: #B54B3A;
+  --sidebar-active-text: #F5F3EE;
+  --sidebar-inactive-text: #B5B2A3;
+  color: var(--ink);
+  background: var(--paper);
   font-family: "Inter", ui-sans-serif, system-ui, sans-serif;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
@@ -21,14 +32,12 @@ html {
 body {
   margin: 0;
   min-height: 100vh;
-  background:
-    linear-gradient(180deg, rgba(248, 250, 252, 0.95), rgba(248, 250, 252, 1)),
-    #f8fafc;
+  background: var(--paper);
 }
 
 .dark body {
-  background: #020617;
-  color: #e2e8f0;
+  background: var(--paper);
+  color: var(--ink);
 }
 
 * {
@@ -40,7 +49,7 @@ body {
 }
 
 ::selection {
-  background: rgba(37, 99, 235, 0.18);
+  background: rgba(193, 117, 46, 0.22);
 }
 
 @layer base {
@@ -49,19 +58,19 @@ body {
   select,
   textarea,
   a {
-    @apply outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-50 dark:focus-visible:ring-offset-slate-950;
+    @apply outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-paper;
   }
 
   input,
   select,
   textarea {
-    @apply text-slate-900 dark:text-slate-100;
+    @apply text-ink;
   }
 }
 
 @layer components {
   .glass-panel {
-    @apply rounded-2xl border border-slate-200 bg-white shadow-soft dark:border-slate-800 dark:bg-slate-900;
+    @apply rounded-lg border border-line bg-card shadow-none;
   }
 
   .soft-grid {
@@ -81,6 +90,208 @@ body {
   }
 
   .lift-hover {
-    @apply transition duration-200 hover:-translate-y-0.5 hover:shadow-lift;
+    @apply transition duration-200;
   }
+}
+
+@layer utilities {
+  .ledger-card {
+    @apply rounded-lg border border-line bg-card shadow-none;
+  }
+
+  .ledger-eyebrow {
+    @apply text-[10px] font-semibold uppercase tracking-[0.09em] text-faint;
+  }
+
+  .ledger-number {
+    @apply font-mono tabular-nums;
+  }
+
+  .ledger-stamp {
+    @apply inline-flex rotate-[4deg] rounded border px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.08em];
+  }
+}
+
+/* Compatibility pass for older page-level Tailwind classes. Keeps every route on
+   the Ledger tokens while preserving the existing component layout and logic. */
+#root .shadow,
+#root .shadow-sm,
+#root .shadow-md,
+#root .shadow-lg,
+#root .shadow-xl,
+#root .shadow-2xl,
+#root .shadow-soft,
+#root .shadow-lift,
+#root [class*="shadow-["] {
+  box-shadow: none !important;
+}
+
+#root .rounded-2xl,
+#root .rounded-3xl,
+#root .rounded-full {
+  border-radius: 0.5rem !important;
+}
+
+#root .bg-slate-50,
+#root .bg-gray-50 {
+  background-color: var(--paper) !important;
+}
+
+#root .bg-white,
+#root .bg-white\/80,
+#root .bg-white\/85,
+#root .bg-white\/90,
+#root .bg-white\/95 {
+  background-color: var(--card) !important;
+}
+
+#root .border-slate-100,
+#root .border-slate-200,
+#root .border-gray-100,
+#root .border-gray-200,
+#root .border-white\/30,
+#root .border-white\/70 {
+  border-color: var(--border) !important;
+}
+
+#root .text-slate-950,
+#root .text-slate-900,
+#root .text-gray-900 {
+  color: var(--ink) !important;
+}
+
+#root .text-slate-700,
+#root .text-slate-600,
+#root .text-gray-700,
+#root .text-gray-600 {
+  color: var(--ink-muted) !important;
+}
+
+#root .text-slate-500,
+#root .text-slate-400,
+#root .text-gray-500,
+#root .text-gray-400 {
+  color: var(--ink-faint) !important;
+}
+
+#root .text-blue-600,
+#root .text-blue-700,
+#root .text-indigo-600,
+#root .text-purple-600,
+#root .text-violet-600 {
+  color: var(--accent) !important;
+}
+
+#root .bg-blue-600,
+#root .bg-blue-500,
+#root .bg-indigo-600,
+#root .bg-purple-600,
+#root .bg-violet-600 {
+  background-color: var(--accent) !important;
+}
+
+#root .border-blue-200,
+#root .border-blue-300,
+#root .border-blue-500,
+#root .border-blue-600 {
+  border-color: var(--accent) !important;
+}
+
+#root .bg-blue-50,
+#root .bg-indigo-50,
+#root .bg-purple-50,
+#root .bg-violet-50,
+#root .bg-amber-50,
+#root .bg-emerald-50,
+#root .bg-green-50,
+#root .bg-rose-50,
+#root .bg-red-50 {
+  background-color: var(--paper) !important;
+}
+
+#root .bg-gradient-to-r,
+#root .bg-gradient-to-b,
+#root .bg-gradient-to-br,
+#root .bg-gradient-to-l {
+  background-image: none !important;
+  background-color: var(--card) !important;
+  color: var(--ink) !important;
+  border: 1px solid var(--border);
+}
+
+#root button.bg-gradient-to-r,
+#root button.bg-gradient-to-b,
+#root .h-14.bg-gradient-to-r,
+#root .h-14.bg-gradient-to-b {
+  background-color: var(--accent) !important;
+  color: var(--ink) !important;
+  border: 0;
+}
+
+#root .h-full.bg-gradient-to-r,
+#root .h-full.bg-gradient-to-b {
+  background-color: var(--accent) !important;
+  border: 0;
+}
+
+#root .blur-3xl {
+  display: none !important;
+}
+
+#root .text-emerald-600,
+#root .text-emerald-700,
+#root .text-green-600,
+#root .text-green-700 {
+  color: var(--success) !important;
+}
+
+#root .bg-emerald-500,
+#root .bg-emerald-600,
+#root .bg-green-500,
+#root .bg-green-600 {
+  background-color: var(--success) !important;
+}
+
+#root .text-rose-600,
+#root .text-rose-700,
+#root .text-red-600,
+#root .text-red-700 {
+  color: var(--danger) !important;
+}
+
+#root .bg-rose-500,
+#root .bg-rose-600,
+#root .bg-red-500,
+#root .bg-red-600 {
+  background-color: var(--danger) !important;
+}
+
+#root [class*="ring-blue"],
+#root [class*="ring-slate"],
+#root [class*="ring-gray"],
+#root [class*="ring-amber"] {
+  --tw-ring-color: var(--border) !important;
+}
+
+#root [class*="ring-emerald"],
+#root [class*="ring-green"] {
+  --tw-ring-color: var(--success) !important;
+}
+
+#root [class*="ring-rose"],
+#root [class*="ring-red"] {
+  --tw-ring-color: var(--danger) !important;
+}
+
+#root .font-bold,
+#root .font-semibold {
+  font-weight: 500;
+}
+
+#root table td,
+#root table td *,
+#root [class*="tabular-nums"],
+#root [class*="font-mono"] {
+  font-family: "IBM Plex Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
 }

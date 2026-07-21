@@ -6,9 +6,9 @@ export default function Avatar({ name = "User", src, size = "md", className = ""
   };
 
   return src ? (
-    <img src={src} alt={name} className={`${sizes[size]} rounded-2xl object-cover ${className}`} />
+    <img src={src} alt={name} className={`${sizes[size]} rounded-md object-cover ${className}`} />
   ) : (
-    <span className={`${sizes[size]} inline-flex items-center justify-center rounded-2xl bg-blue-600 font-semibold text-white shadow-sm ${className}`}>
+    <span className={`${sizes[size]} inline-flex items-center justify-center rounded-md bg-ink font-semibold text-accent shadow-none ${className}`}>
       {name?.trim()?.[0]?.toUpperCase() || "U"}
     </span>
   );

@@ -91,42 +91,42 @@ export default function Navbar({ onMenuClick, sidebarCollapsed = false }) {
 
   return (
     <>
-      <header className={`fixed left-0 right-0 top-0 z-30 border-b border-slate-200 bg-slate-50/90 px-4 py-3 backdrop-blur-xl transition-all duration-300 dark:border-slate-800 dark:bg-slate-950/85 sm:px-6 lg:px-8 ${sidebarCollapsed ? "lg:left-24" : "lg:left-72"}`}>
+      <header className={`fixed left-0 right-0 top-0 z-30 border-b border-line bg-paper/95 px-4 py-3 backdrop-blur-xl transition-all duration-300 sm:px-6 lg:px-8 ${sidebarCollapsed ? "lg:left-24" : "lg:left-72"}`}>
         <div className="flex items-center justify-between gap-4">
         <div className="flex min-w-0 items-center gap-3">
-          <button type="button" onClick={onMenuClick} className="rounded-2xl p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 lg:hidden" aria-label="Open navigation">
+          <button type="button" onClick={onMenuClick} className="rounded-md p-2 text-muted hover:bg-card lg:hidden" aria-label="Open navigation">
             <Menu size={20} />
           </button>
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400">Employee Portal</p>
-            <h1 className="truncate text-lg font-semibold text-slate-950 dark:text-white">{titles[pathname] || "Workspace"}</h1>
+            <p className="ledger-eyebrow">Employee Portal</p>
+            <h1 className="truncate text-lg font-medium text-ink">{titles[pathname] || "Workspace"}</h1>
           </div>
         </div>
 
-        <div className="hidden min-w-0 max-w-md flex-1 items-center gap-2 rounded-2xl border border-slate-200 bg-white px-3 py-2 shadow-sm dark:border-slate-800 dark:bg-slate-900 md:flex">
-          <Search size={16} className="text-slate-400" aria-hidden="true" />
-          <input className="w-full bg-transparent text-sm text-slate-700 placeholder:text-slate-400 dark:text-slate-200" placeholder="Search people, tasks, reports" aria-label="Global search" />
+        <div className="hidden min-w-0 max-w-md flex-1 items-center gap-2 rounded-md border border-line bg-card px-3 py-2 shadow-none md:flex">
+          <Search size={16} className="text-faint" aria-hidden="true" />
+          <input className="w-full bg-transparent text-sm text-ink placeholder:text-faint" placeholder="Search people, tasks, reports" aria-label="Global search" />
         </div>
 
         <div className="flex items-center gap-2 sm:gap-3">
           <div className="hidden sm:block">
             <LanguageSwitcher />
           </div>
-          <Link to="/chat" className="hidden h-11 w-11 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-600 shadow-sm transition hover:text-blue-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 sm:flex" aria-label="Messages">
+          <Link to="/chat" className="hidden h-11 w-11 items-center justify-center rounded-md border border-line bg-card text-muted shadow-none transition hover:text-accent sm:flex" aria-label="Messages">
             <MessageSquare size={18} />
           </Link>
-          <button type="button" onClick={() => setDark((value) => !value)} className="flex h-11 w-11 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-600 shadow-sm transition hover:text-blue-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300" aria-label="Toggle dark mode">
+          <button type="button" onClick={() => setDark((value) => !value)} className="flex h-11 w-11 items-center justify-center rounded-md border border-line bg-card text-muted shadow-none transition hover:text-accent" aria-label="Toggle dark mode">
             {dark ? <Sun size={18} /> : <Moon size={18} />}
           </button>
-          <button className="relative flex h-11 w-11 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-600 shadow-sm transition hover:text-blue-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300" aria-label="Notifications">
+          <button className="relative flex h-11 w-11 items-center justify-center rounded-md border border-line bg-card text-muted shadow-none transition hover:text-accent" aria-label="Notifications">
             <Bell size={18} />
-            <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-blue-600" />
+            <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-sm bg-accent" />
           </button>
           <div className="relative">
             <button
               type="button"
               onClick={() => setProfileOpen((value) => !value)}
-              className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white p-1.5 pr-2 text-left shadow-sm transition hover:border-blue-200 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-blue-500/40"
+              className="flex items-center gap-2 rounded-md border border-line bg-card p-1.5 pr-2 text-left shadow-none transition hover:border-accent"
               aria-expanded={profileOpen}
               aria-label="Open profile menu"
             >
@@ -144,11 +144,11 @@ export default function Navbar({ onMenuClick, sidebarCollapsed = false }) {
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: 8, scale: 0.98 }}
                   transition={{ duration: 0.16, ease: "easeOut" }}
-                  className="absolute right-0 mt-3 w-64 rounded-2xl border border-slate-200 bg-white p-2 shadow-lift dark:border-slate-800 dark:bg-slate-900"
+                  className="absolute right-0 mt-3 w-64 rounded-md border border-line bg-card p-2 shadow-none"
                 >
-                  <div className="border-b border-slate-100 px-3 py-3 dark:border-slate-800">
-                    <p className="font-semibold text-slate-950 dark:text-white">{user?.name || "Team Member"}</p>
-                    <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{user?.email || user?.department || "Employee workspace"}</p>
+                  <div className="border-b border-line px-3 py-3">
+                    <p className="font-medium text-ink">{user?.name || "Team Member"}</p>
+                    <p className="mt-1 text-sm text-muted">{user?.email || user?.department || "Employee workspace"}</p>
                   </div>
                   <Link onClick={() => setProfileOpen(false)} to="/profile" className="mt-2 flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white">
                     <UserRound size={16} /> Employee profile

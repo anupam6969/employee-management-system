@@ -80,10 +80,13 @@ function EmployeeDashboard() {
   return (
     <Layout>
       <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-6 px-4 py-6 sm:px-6">
-        <div className="rounded-2xl bg-gradient-to-r from-slate-950 via-blue-700 to-emerald-600 p-6 text-white shadow-soft sm:p-8">
-          <p className="text-sm font-semibold text-blue-100">Employee Workspace</p>
-          <h1 className="mt-2 text-3xl font-bold tracking-tight">Welcome back, {firstName}</h1>
-          <p className="mt-3 max-w-2xl text-sm leading-6 text-blue-100">Track your attendance, tasks, leave balance, and upcoming holidays from your personal dashboard.</p>
+        <div className="relative rounded-lg border border-line bg-card p-6 text-ink shadow-none sm:p-8">
+          <span className={`ledger-stamp absolute right-5 top-5 ${todayAttendance?.status === "Absent" ? "border-danger text-danger" : "border-success text-success"}`}>
+            {todayAttendance?.status || "ACTIVE"}
+          </span>
+          <p className="ledger-eyebrow">Employee Workspace · Badge #{String(user?.employeeId || summary?.user?.employeeId || "0142").replace(/\D/g, "").padStart(4, "0")}</p>
+          <h1 className="mt-2 text-3xl font-medium tracking-tight">Welcome back, {firstName}</h1>
+          <p className="mt-3 max-w-2xl text-sm leading-6 text-muted">Track your attendance, tasks, leave balance, and upcoming holidays from your personal dashboard.</p>
           <div className="mt-6 flex flex-wrap gap-2">
             <DashboardLink to="/attendance">View Attendance</DashboardLink>
             <DashboardLink to="/tasks">My Tasks</DashboardLink>
@@ -226,7 +229,7 @@ function HolidayLegend({ color, label }) {
 }
 
 function DashboardLink({ to, children }) {
-  return <Link to={to} className="rounded-xl bg-white/15 px-4 py-2 text-sm font-semibold text-white ring-1 ring-white/20 transition hover:bg-white/25">{children}</Link>;
+  return <Link to={to} className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-ink transition hover:bg-accent">{children}</Link>;
 }
 
 function EmployeeStat({ icon, label, value, tone = "blue" }) {
@@ -420,8 +423,9 @@ function AdminDashboard() {
       <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-6 px-4 py-6 sm:px-6">
         <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
           <div>
-            <h1 className="text-3xl font-bold tracking-tight text-slate-950 dark:text-white">Admin Dashboard</h1>
-            <p className="mt-1 text-sm font-medium text-slate-500 dark:text-slate-400">Live operations snapshot for attendance, leaves, payroll, and projects.</p>
+            <p className="ledger-eyebrow">Employee Workspace · Admin Badge</p>
+            <h1 className="mt-2 text-3xl font-medium tracking-tight text-ink">Admin Dashboard</h1>
+            <p className="mt-1 text-sm font-medium text-muted">Live operations snapshot for attendance, leaves, payroll, and projects.</p>
           </div>
           <QuickActionsRow navigate={navigate} pendingLeaveCount={pendingLeaves.length} pendingAttendanceCount={pendingAttendance.length} />
         </div>
