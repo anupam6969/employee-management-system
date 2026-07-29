@@ -89,8 +89,11 @@ const schema = new mongoose.Schema({
   location: {
     latitude: { type: Number, default: null },
     longitude: { type: Number, default: null },
+    accuracy: { type: Number, default: null },
+    capturedAt: { type: Date, default: null },
     address: { type: String, default: null }
   },
+  locationPermissionDenied: { type: Boolean, default: false },
   
   // Security & verification
   ipAddress: { type: String, default: null },

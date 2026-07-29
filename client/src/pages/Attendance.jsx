@@ -28,11 +28,14 @@ import {
   Coffee,
   Download,
   Edit3,
+  ExternalLink,
   Filter,
   Gauge,
   History,
+  Loader2,
   LogIn,
   LogOut,
+  MapPin,
   RefreshCw,
   Search,
   ShieldCheck,
@@ -49,11 +52,12 @@ import Badge from "../components/ui/Badge";
 import Button from "../components/ui/Button";
 import Card, { SectionHeader } from "../components/ui/Card";
 import EmptyState from "../components/ui/EmptyState";
+import Modal from "../components/ui/Modal";
 import Skeleton from "../components/ui/Skeleton";
 import SmartAttendanceSystem from "../components/SmartAttendanceSystem";
 import api from "../lib/api";
-import { getProfileImageUrl } from "../lib/assetUrl";
 import getSocket from "../lib/socket";
+import { getCurrentAttendanceLocation, getLocationErrorMessage, getLocationErrorType } from "../lib/geolocation";
 import { confirmAction, notify } from "../lib/notify";
 import { useAuth } from "../context/AuthContext";
 import { formatDate, formatTime } from "../utils/format";
@@ -92,6 +96,8 @@ export default function Attendance() {
   const [refreshing, setRefreshing] = useState(false);
   const [attendanceError, setAttendanceError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [capturedLocation, setCapturedLocation] = useState(null);
+  const [locationError, setLocationError] = useState("");
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [departmentFilter, setDepartmentFilter] = useState("all");
@@ -307,12 +313,23 @@ export default function Attendance() {
     setSubmitting(true);
     try {
       const payload = { action };
+      if (String(action).toLowerCase() !== "checkout") {
+        const location = await getCurrentAttendanceLocation();
+        setCapturedLocation(location);
+        setLocationError("");
+        payload.location = location;
+      }
       if (userId) payload.userId = userId;
       const { data } = await api.post("/attendance", payload);
       const successMessage = data?.message || (action === "checkin" ? "Clocked in successfully. Attendance is live." : "Clocked out successfully. Work session saved.");
       if (data?.record?.approvalStatus === "pending" || data?.attendance?.approvalStatus === "pending") notify.info(successMessage);
       else notify.success(successMessage);
-    } catch {
+    } catch (error) {
+      const type = getLocationErrorType(error);
+      if (type) {
+        setLocationError(type);
+        notify.warning(getLocationErrorMessage(type));
+      }
       // API errors are surfaced by the global notification interceptor.
     } finally {
       setSubmitting(false);
@@ -397,6 +414,13 @@ export default function Attendance() {
   if (!isAdmin) {
     return (
       <Layout>
+        <LocationRequiredModal
+          open={Boolean(locationError)}
+          type={locationError}
+          onClose={() => setLocationError("")}
+          onRetry={() => markAttendance("checkin")}
+          retrying={submitting}
+        />
         <Motion.div variants={pageMotion} initial="hidden" animate="visible" className="mx-auto w-full max-w-[1600px] space-y-5">
 
           {loading ? (
@@ -420,6 +444,7 @@ export default function Attendance() {
                   rejectedRequest={rejectedOwnClockIn}
                   clockInWindowOpen={clockInWindowOpen}
                   shiftTiming={currentShiftTiming}
+                  capturedLocation={capturedLocation}
                   onClockIn={() => markAttendance("checkin")}
                   onClockOut={() => markAttendance("checkout")}
                 />
@@ -540,6 +565,7 @@ export default function Attendance() {
                   rejectedRequest={rejectedOwnClockIn}
                   clockInWindowOpen={clockInWindowOpen}
                   shiftTiming={currentShiftTiming}
+                  capturedLocation={capturedLocation}
                   onClockIn={() => markAttendance("checkin")}
                   onClockOut={() => markAttendance("checkout")}
                 />
@@ -845,10 +871,23 @@ function AdminRealtimePanel({ activeCount, completedCount, absentCount, lateCoun
   );
 }
 
-function ClockPanel({ today, clockedIn, workingHours, progress, submitting, pendingApproval, rejectedRequest, requiresApproval, clockInWindowOpen, shiftTiming, onClockIn, onClockOut }) {
+function ClockPanel({ today, clockedIn, workingHours, progress, submitting, pendingApproval, rejectedRequest, requiresApproval, clockInWindowOpen, shiftTiming, capturedLocation, onClockIn, onClockOut }) {
   const status = getAttendanceStatus(today);
   const statusToneValue = pendingApproval ? "amber" : rejectedRequest ? "rose" : clockedIn ? "emerald" : "slate";
   const completed = Boolean(today?.checkIn && today?.checkOut);
+  const checkInLabel = submitting
+    ? "Getting Location..."
+    : pendingApproval
+      ? "Pending Approval"
+      : completed
+        ? "Shift Completed"
+        : !clockInWindowOpen
+          ? "Outside Shift Hours"
+          : rejectedRequest
+            ? "Request Again"
+            : requiresApproval
+              ? "Request Clock In"
+              : "Clock In";
 
   return (
     <div className="rounded-2xl border border-white/70 bg-white/90 p-5 shadow-soft backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/90">
@@ -892,8 +931,9 @@ function ClockPanel({ today, clockedIn, workingHours, progress, submitting, pend
       </div>
 
       <div className="mt-5 grid gap-3 sm:grid-cols-2">
-        <Button disabled={submitting || clockedIn || completed || pendingApproval || !clockInWindowOpen} onClick={onClockIn} icon={LogIn} className="h-14 bg-gradient-to-r from-blue-600 to-blue-700 shadow-blue-500/20">
-          {pendingApproval ? "Pending Approval" : completed ? "Shift Completed" : !clockInWindowOpen ? "Outside Shift Hours" : rejectedRequest ? "Request Again" : requiresApproval ? "Request Clock In" : "Clock In"}
+        <Button disabled={submitting || clockedIn || completed || pendingApproval || !clockInWindowOpen} onClick={onClockIn} icon={submitting ? undefined : LogIn} className="h-14 bg-gradient-to-r from-blue-600 to-blue-700 shadow-blue-500/20">
+          {submitting && <Loader2 size={16} className="animate-spin" />}
+          {checkInLabel}
         </Button>
         <Button disabled={submitting || !clockedIn} onClick={onClockOut} variant="secondary" icon={LogOut} className="h-14">
           Clock Out
@@ -904,7 +944,35 @@ function ClockPanel({ today, clockedIn, workingHours, progress, submitting, pend
         <StatusTile label="Started" value={formatTime(today?.checkIn)} />
         <StatusTile label="Ended" value={formatTime(today?.checkOut)} />
       </div>
+      {capturedLocation && (
+        <div className="mt-3 inline-flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300">
+          <MapPin size={14} />
+          Location captured within {Math.round(capturedLocation.accuracy || 0)}m
+        </div>
+      )}
     </div>
+  );
+}
+
+function LocationRequiredModal({ open, type, retrying, onClose, onRetry }) {
+  const isUnsupported = type === "unsupported";
+  const message = getLocationErrorMessage(type);
+
+  return (
+    <Modal open={open} title={isUnsupported ? "Location services unavailable" : "Location permission required"} description={message} onClose={onClose}>
+      <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200">
+        Attendance check-in is blocked until a fresh device location is captured for this attempt.
+      </div>
+      <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <Button variant="outline" onClick={onClose}>Close</Button>
+        {!isUnsupported && (
+          <Button disabled={retrying} onClick={onRetry} icon={retrying ? undefined : MapPin}>
+            {retrying && <Loader2 size={16} className="animate-spin" />}
+            Retry
+          </Button>
+        )}
+      </div>
+    </Modal>
   );
 }
 
@@ -1279,6 +1347,7 @@ function MonthlyAttendanceTab({ employees, employee, employeeId, setEmployeeId, 
                     <th className="px-3 py-3">Clock In</th>
                     <th className="px-3 py-3">Clock Out</th>
                     <th className="px-3 py-3">Working Hours</th>
+                    <th className="px-3 py-3">Location</th>
                     <th className="px-3 py-3">Method</th>
                   </tr>
                 </thead>
@@ -1290,6 +1359,7 @@ function MonthlyAttendanceTab({ employees, employee, employeeId, setEmployeeId, 
                       <td className="px-3 py-4">{formatTime(record.checkIn)}</td>
                       <td className="px-3 py-4">{formatTime(record.checkOut)}</td>
                       <td className="px-3 py-4">{formatWorkingHours(record)}</td>
+                      <td className="px-3 py-4"><LocationLink record={record} /></td>
                       <td className="px-3 py-4">{capitalize(String(record.method || "manual").replaceAll("_", " "))}</td>
                     </tr>
                   ))}
@@ -1345,9 +1415,9 @@ function AttendanceOverviewTab({ rows, summary, departments, date, setDate, depa
           </AdminField>
         </div>
 
-        <div className="mt-5 space-y-3">
-          {loading ? Array.from({ length: 4 }).map((_, index) => <Skeleton key={index} className="h-24" />) : rows.map((row) => (
-            <AttendanceManagementRow key={row.employee._id || row.employee.employeeId} row={row} updatingId={updatingId} onUpdateAttendance={onUpdateAttendance} />
+        <div className="mt-5 grid gap-4 xl:grid-cols-2">
+          {loading ? Array.from({ length: 4 }).map((_, index) => <Skeleton key={index} className="h-56" />) : rows.map((row) => (
+            <AttendanceCard key={row.employee._id || row.employee.employeeId} row={row} updatingId={updatingId} onUpdateAttendance={onUpdateAttendance} />
           ))}
           {!loading && !rows.length && <EmptyState icon={Users} title="No attendance records found" description="Try changing the date or filters." />}
         </div>
@@ -1356,32 +1426,94 @@ function AttendanceOverviewTab({ rows, summary, departments, date, setDate, depa
   );
 }
 
-function AttendanceManagementRow({ row, updatingId, onUpdateAttendance }) {
+function AttendanceCard({ row, updatingId, onUpdateAttendance }) {
   const employee = row.employee;
+  const record = row.record;
+  const statusKey = getAttendanceCardStatusKey(row.status);
+  const statusStyles = {
+    late: "border-accent text-accent",
+    present: "border-success text-success",
+    absent: "border-danger text-danger",
+    leave: "border-accent text-accent"
+  };
+  const statusLabels = {
+    late: "late",
+    present: "present",
+    absent: "absent",
+    leave: "leave"
+  };
+  const markStatus = {
+    present: "Present",
+    absent: "Absent",
+    leave: "On Leave"
+  };
+  const latitude = Number(record?.location?.latitude);
+  const longitude = Number(record?.location?.longitude);
+  const hasLocation = Number.isFinite(latitude) && Number.isFinite(longitude);
+  const mapsUrl = hasLocation ? `https://www.google.com/maps?q=${latitude},${longitude}` : "";
+
   return (
-    <div className="grid gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-950 xl:grid-cols-[minmax(220px,1.1fr)_minmax(160px,0.75fr)_minmax(330px,1fr)_minmax(180px,0.75fr)] xl:items-center">
-      <div className="flex min-w-0 items-center gap-3">
-        <EmployeePhoto employee={employee} />
-        <div className="min-w-0">
-          <p className="truncate font-semibold text-slate-950 dark:text-white">{employee.name || "Employee"}</p>
-          <p className="font-mono text-xs text-slate-500 dark:text-slate-400">{employee.employeeId || "EMS"}</p>
+    <div className="relative overflow-hidden rounded-xl border border-line bg-card p-5">
+      <div className="absolute left-0 right-0 top-0 h-[3px] bg-success/60" />
+
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-line bg-paper text-sm font-medium text-ink">
+            {initials(employee.name)}
+          </div>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-medium text-ink">{employee.name || "Employee"}</p>
+            <p className="mt-0.5 font-mono text-xs text-faint">{employee.employeeId || "EMS"}</p>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              <span className="rounded-md border border-line bg-card px-2 py-0.5 text-[11px] text-muted">
+                {employee.department || "Unassigned"}
+              </span>
+              <span className="rounded-md border border-success bg-card px-2 py-0.5 text-[11px] text-success">
+                {employee.designation || employee.role || "Employee"}
+              </span>
+            </div>
+          </div>
         </div>
+        <span className={`whitespace-nowrap rounded-md border bg-card px-2.5 py-1 text-[11px] font-medium capitalize ${statusStyles[statusKey] || statusStyles.absent}`}>
+          {statusLabels[statusKey] || statusKey}
+        </span>
       </div>
-      <div className="flex flex-wrap gap-2">
-        <Chip tone="blue">{employee.department || "Unassigned"}</Chip>
-        <Chip tone="emerald">{employee.designation || employee.role || "Employee"}</Chip>
+
+      <div className="my-4 grid grid-cols-3 gap-3">
+        <AttendanceStatBlock label="in" value={formatTime(record?.checkIn)} />
+        <AttendanceStatBlock label="out" value={formatTime(record?.checkOut)} />
+        <AttendanceStatBlock label="hours" value={formatWorkingHours(record)} />
       </div>
-      <div className="grid grid-cols-3 gap-2 text-sm">
-        <AttendanceTimeTile label="In" value={formatTime(row.record?.checkIn)} />
-        <AttendanceTimeTile label="Out" value={formatTime(row.record?.checkOut)} />
-        <AttendanceTimeTile label="Hours" value={formatWorkingHours(row.record)} />
-      </div>
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center lg:flex-col lg:items-stretch">
-        <Badge tone={attendanceStatusTone(row.status)}>{row.status}</Badge>
-        <div className="grid grid-cols-3 gap-1">
-          {["Present", "Absent", "On Leave"].map((status) => (
-            <button key={status} type="button" disabled={Boolean(updatingId)} onClick={() => onUpdateAttendance(row, status)} className="rounded-xl border border-slate-200 px-2 py-2 text-[11px] font-semibold text-slate-600 transition hover:border-blue-300 hover:text-blue-700 disabled:opacity-50 dark:border-slate-800 dark:text-slate-300 dark:hover:border-blue-500">
-              {status === "On Leave" ? "Leave" : status}
+
+      <div className="flex flex-col gap-3 border-t border-line pt-3 sm:flex-row sm:items-center sm:justify-between">
+        {hasLocation ? (
+          <a
+            href={mapsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-1.5 rounded-md bg-[#1C3D2E] px-3 py-1.5 text-[13px] font-medium text-white transition hover:bg-[#285741]"
+          >
+            <MapPin size={16} />
+            View on map
+            <ExternalLink size={13} />
+          </a>
+        ) : (
+          <span className="flex items-center gap-1.5 text-[13px] text-faint">
+            <MapPin size={16} />
+            Location unavailable
+          </span>
+        )}
+
+        <div className="flex flex-wrap gap-1.5">
+          {["present", "absent", "leave"].map((status) => (
+            <button
+              key={status}
+              type="button"
+              disabled={Boolean(updatingId)}
+              onClick={() => onUpdateAttendance(row, markStatus[status])}
+              className={`rounded-md border bg-card px-3 py-1.5 text-xs capitalize transition hover:bg-paper disabled:cursor-not-allowed disabled:opacity-50 ${statusKey === status ? "border-ink text-ink" : "border-line text-muted"}`}
+            >
+              {status}
             </button>
           ))}
         </div>
@@ -1490,25 +1622,6 @@ function AdminField({ label, children }) {
   );
 }
 
-function EmployeePhoto({ employee }) {
-  const src = getProfileImageUrl(employee);
-  return src ? (
-    <img src={src} alt={employee.name || "Employee"} className="h-11 w-11 shrink-0 rounded-full object-cover" />
-  ) : (
-    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-blue-50 text-sm font-bold text-blue-700 dark:bg-blue-500/10 dark:text-blue-300">
-      {initials(employee.name)}
-    </span>
-  );
-}
-
-function Chip({ tone = "blue", children }) {
-  const classes = {
-    blue: "bg-blue-50 text-blue-700 ring-blue-100 dark:bg-blue-500/10 dark:text-blue-300 dark:ring-blue-500/20",
-    emerald: "bg-emerald-50 text-emerald-700 ring-emerald-100 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-500/20"
-  };
-  return <span className={`max-w-full truncate rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ${classes[tone] || classes.blue}`}>{children}</span>;
-}
-
 function buildDailyAttendanceRows(employees = [], records = [], approvedLeaves = [], date = "", departmentFilter = "all") {
   const recordMap = new Map();
   const onLeaveEmployeeIds = new Set(
@@ -1577,6 +1690,14 @@ function attendanceStatusTone(status) {
     "On Leave": "blue"
   };
   return tones[status] || "slate";
+}
+
+function getAttendanceCardStatusKey(status = "") {
+  const normalized = String(status).trim().toLowerCase();
+  if (normalized.includes("late")) return "late";
+  if (normalized.includes("leave")) return "leave";
+  if (normalized.includes("absent")) return "absent";
+  return "present";
 }
 
 function approvalStatusTone(status) {
@@ -1786,7 +1907,7 @@ function FilterSelect({ icon, value, onChange, options, disabled = false }) {
 
 function AttendanceTable({ rows, employeeMap, user, isAdmin }) {
   const headers = isAdmin
-    ? ["Photo", "Employee Name", "Employee ID", "Department", "Attendance Status", "Check In Time", "Check Out Time", "Total Working Hours", "Shift Status", "Late Entry Status", "Actions"]
+    ? ["Photo", "Employee Name", "Employee ID", "Department", "Attendance Status", "Check In Time", "Check Out Time", "Total Working Hours", "Location", "Shift Status", "Late Entry Status", "Actions"]
     : ["Date", "Request Status", "Requested At", "Approved Check In", "Check Out", "Work Hours", "Decision", "Shift Status"];
 
   return (
@@ -1824,6 +1945,7 @@ function AttendanceTable({ rows, employeeMap, user, isAdmin }) {
                   <td className="px-4 py-4 text-slate-600 dark:text-slate-300">{formatTime(record.checkIn)}</td>
                   <td className="px-4 py-4 text-slate-600 dark:text-slate-300">{formatTime(record.checkOut)}</td>
                   <td className="px-4 py-4 text-slate-600 dark:text-slate-300">{getWorkingDuration(record)}</td>
+                  {isAdmin && <td className="px-4 py-4"><LocationLink record={record} /></td>}
                   {!isAdmin && <td className="px-4 py-4"><Badge tone={getApprovalTone(record)}>{getApprovalLabel(record)}</Badge></td>}
                   <td className="px-4 py-4"><Badge tone={isLateRecord(record) ? "amber" : "emerald"}>{getShiftStatus(record)}</Badge></td>
                   {isAdmin && <td className="px-4 py-4"><Badge tone={isLateRecord(record) ? "amber" : "slate"}>{isLateRecord(record) ? "Late" : "On Time"}</Badge></td>}
@@ -1841,6 +1963,58 @@ function AttendanceTable({ rows, employeeMap, user, isAdmin }) {
       </div>
       {!rows.length && <div className="p-4"><EmptyState icon={CalendarDays} title="No attendance records" description="Try changing search, filters, or date range." /></div>}
     </div>
+  );
+}
+
+function AttendanceStatBlock({ label, value }) {
+  const isEmpty = !value || value === "--";
+
+  return (
+    <div className="rounded-lg border border-line bg-paper px-3 py-2.5">
+      <p className="text-[11px] capitalize text-faint">{label}</p>
+      <p className={`mt-0.5 text-[15px] font-medium ${isEmpty ? "text-faint" : "text-ink"}`}>
+        {isEmpty ? "--" : value}
+      </p>
+    </div>
+  );
+}
+
+function LocationLink({ record, compact = false }) {
+  const latitude = Number(record?.location?.latitude);
+  const longitude = Number(record?.location?.longitude);
+  const accuracy = Number(record?.location?.accuracy);
+  const hasLocation = Number.isFinite(latitude) && Number.isFinite(longitude);
+
+  if (!hasLocation) {
+    if (record?.locationPermissionDenied) {
+      return (
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300">
+          <AlertTriangle size={compact ? 12 : 13} />
+          Location unavailable
+        </span>
+      );
+    }
+
+    return <span className={compact ? "text-xs text-slate-400" : "text-slate-400"}>--</span>;
+  }
+
+  const mapsUrl = `https://www.google.com/maps?q=${latitude},${longitude}`;
+  const accuracyLabel = Number.isFinite(accuracy) ? `${Math.round(accuracy)}m` : "unknown";
+  const tooltip = `Lat ${latitude.toFixed(6)}, Lng ${longitude.toFixed(6)}, Accuracy ${accuracyLabel}`;
+
+  return (
+    <a
+      href={mapsUrl}
+      target="_blank"
+      rel="noreferrer"
+      title={tooltip}
+      className={`inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 text-xs font-semibold text-[#1C3D2E] transition hover:border-emerald-300 hover:bg-emerald-100 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-200 ${compact ? "px-2.5 py-1" : "px-3 py-1.5"}`}
+    >
+      <span className={`${compact ? "h-5 w-5" : "h-6 w-6"} flex items-center justify-center rounded-full bg-[#1C3D2E] text-white`}>
+        <MapPin size={compact ? 12 : 13} />
+      </span>
+      View on Map
+    </a>
   );
 }
 

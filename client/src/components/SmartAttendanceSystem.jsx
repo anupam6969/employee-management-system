@@ -26,6 +26,7 @@ import { useWebcamFace } from "../hooks/useWebcamFace";
 import Button from "./ui/Button";
 import Badge from "./ui/Badge";
 import { notify } from "../lib/notify";
+import { getCurrentAttendanceLocation, getLocationErrorMessage, getLocationErrorType } from "../lib/geolocation";
 
 const methodLabels = {
   face_recognition: "Face Recognition",
@@ -135,11 +136,13 @@ function FaceAttendancePanel({ onAttendanceMarked }) {
     await runFaceAction(async () => {
       if (!hasFace) throw new Error("Register your face before marking face attendance.");
       const descriptor = await captureDescriptor();
+      const location = action === "checkout" ? null : await getCurrentAttendanceLocation();
       const { data } = await api.post("/attendance", {
         action,
         method: "face_recognition",
         faceEmbedding: descriptor.embedding,
-        liveness: descriptor.liveness
+        liveness: descriptor.liveness,
+        ...(location ? { location } : {})
       });
       const feedback = data?.message || (action === "checkout" ? "Face checkout saved." : "Face attendance marked.");
       notify.success(feedback);
@@ -152,6 +155,11 @@ function FaceAttendancePanel({ onAttendanceMarked }) {
     try {
       await runner();
     } catch (err) {
+      const locationError = getLocationErrorType(err);
+      if (locationError) {
+        notify.warning(getLocationErrorMessage(locationError));
+        return;
+      }
       notify.error(err.response?.data?.message || err.message || "Face attendance failed.");
     } finally {
       setBusy(false);
@@ -206,14 +214,18 @@ function VoiceAttendancePanel({ onAttendanceMarked }) {
       if (!voice.transcript) return;
       setBusy(true);
       try {
+        const location = await getCurrentAttendanceLocation();
         const { data } = await api.post("/attendance/voice", {
           transcript: voice.transcript,
           language: voice.language,
-          attempts: voice.attempts
+          attempts: voice.attempts,
+          location
         });
         notify.success(data.message || "Voice attendance marked.");
         onAttendanceMarked?.();
-      } catch {
+      } catch (err) {
+        const locationError = getLocationErrorType(err);
+        if (locationError) notify.warning(getLocationErrorMessage(locationError));
         // API errors are surfaced by the global notification interceptor.
       } finally {
         setBusy(false);

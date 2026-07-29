@@ -2,7 +2,7 @@ import Attendance from "../models/Attendance.js";
 import User from "../models/User.js";
 import Notification from "../models/Notification.js";
 import { cosineSimilarity, hasBasicLiveness } from "../utils/faceMatch.js";
-import { calculateWorkMinutes, deriveStatus, emitAttendanceEvent, getDayRange, getTodayQuery, recordAttendance } from "../services/attendanceService.js";
+import { calculateWorkMinutes, deriveStatus, emitAttendanceEvent, getDayRange, getTodayQuery, normalizeAttendanceLocation, recordAttendance } from "../services/attendanceService.js";
 import { getLateMinutes } from "../utils/attendanceShift.js";
 import { isPayrollPeriodLocked } from "../services/payrollSettingsService.js";
 import mongoose from "mongoose";
@@ -69,9 +69,14 @@ export const enrollFace = async (req, res) => {
 export const markAttendance = async (req, res) => {
   const { action, status, faceEmbedding, liveness = {}, location, method = "manual" } = req.body;
   const normalizedAction = String(action || "checkin").toLowerCase();
+  const normalizedLocation = normalizeAttendanceLocation(location);
   const isFaceRecognition = method === "face_recognition" || Boolean(faceEmbedding);
   const userId = getScopedUserId(req, req.body) || req.user.id;
   assertValidObjectId(userId);
+
+  if (normalizedAction !== "checkout" && !normalizedLocation) {
+    return res.status(400).json({ message: "A valid check-in location with latitude and longitude is required." });
+  }
 
   let faceVerified = false;
   let faceMatchScore = null;
@@ -104,7 +109,7 @@ export const markAttendance = async (req, res) => {
     action,
     method: isFaceRecognition ? "face_recognition" : "manual",
     status,
-    location,
+    location: normalizedAction === "checkout" ? location : normalizedLocation,
     faceVerified,
     faceMatchScore,
     liveness,
@@ -129,8 +134,10 @@ export const markAttendance = async (req, res) => {
 };
 
 export const markVoiceAttendance = async (req, res) => {
-  const { transcript = "", language = "en-US", confidence = null, attempts = 1, action = "checkin" } = req.body;
+  const { transcript = "", language = "en-US", confidence = null, attempts = 1, action = "checkin", location } = req.body;
   const normalized = String(transcript).trim().toLowerCase();
+  const normalizedAction = String(action || "checkin").toLowerCase();
+  const normalizedLocation = normalizeAttendanceLocation(location);
   const valid = VOICE_COMMANDS.some((phrase) => normalized.includes(phrase.toLowerCase()));
 
   if (!valid) {
@@ -141,12 +148,17 @@ export const markVoiceAttendance = async (req, res) => {
     });
   }
 
+  if (normalizedAction !== "checkout" && !normalizedLocation) {
+    return res.status(400).json({ message: "A valid check-in location with latitude and longitude is required." });
+  }
+
   const record = await recordAttendance({
     req,
     userId: req.user.id,
     action,
     method: "voice_recognition",
-    requiresApproval: String(action || "checkin").toLowerCase() !== "checkout",
+    location: normalizedAction === "checkout" ? location : normalizedLocation,
+    requiresApproval: normalizedAction !== "checkout",
     voiceData: {
       phrase: "Mark my attendance",
       transcript,

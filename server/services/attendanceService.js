@@ -27,6 +27,27 @@ export const getTodayQuery = (userId, value = new Date(), shiftDetails = "") => 
 export const deriveStatus = (date = new Date(), shiftDetails = "") =>
   getLateMinutes(date, shiftDetails) > LATE_GRACE_MINUTES ? "Late" : "Present";
 
+export const normalizeAttendanceLocation = (location) => {
+  if (!location || typeof location !== "object") return null;
+
+  const latitude = Number(location.latitude);
+  const longitude = Number(location.longitude);
+  const accuracy = location.accuracy === undefined || location.accuracy === null || location.accuracy === ""
+    ? null
+    : Number(location.accuracy);
+
+  if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90) return null;
+  if (!Number.isFinite(longitude) || longitude < -180 || longitude > 180) return null;
+  if (accuracy !== null && (!Number.isFinite(accuracy) || accuracy < 0)) return null;
+
+  return {
+    latitude,
+    longitude,
+    accuracy,
+    capturedAt: new Date()
+  };
+};
+
 export const hydrateAttendanceRecord = (id) => Attendance.findById(id)
   .populate("userId", "employeeId name email department designation role status shiftDetails")
   .lean();
@@ -97,6 +118,7 @@ export const recordAttendance = async ({
   const weekday = getBusinessWeekday(now);
   const isWeekend = weekday === 0 || weekday === 6;
   const isHoliday = isWeekend ? false : await isOfficialHolidayDate(now);
+  const normalizedLocation = normalizeAttendanceLocation(location);
 
   if (isWeekend || isHoliday) {
     const error = new Error("Attendance is not allowed on weekends or holidays.");
@@ -159,7 +181,7 @@ export const recordAttendance = async ({
       attendanceType: method,
       isLate: deriveStatus(now, shiftDetails) === "Late",
       lateMinutes,
-      location,
+      location: normalizedLocation || location,
       faceData,
       faceVerified,
       faceMatchScore,
@@ -196,7 +218,7 @@ export const recordAttendance = async ({
     record.method = method;
     record.attendanceType = method;
     record.status = status || record.status || "Present";
-    if (location) record.location = location;
+    if (normalizedLocation || location) record.location = normalizedLocation || location;
     if (notes) record.notes = notes;
     await record.save();
   } else {
@@ -234,7 +256,7 @@ export const recordAttendance = async ({
     record.method = method;
     record.attendanceType = method;
     record.isLate = record.status === "Late";
-    if (location) record.location = location;
+    if (normalizedLocation || location) record.location = normalizedLocation || location;
     if (faceData) record.faceData = faceData;
     if (typeof faceVerified === "boolean") record.faceVerified = faceVerified;
     if (faceMatchScore !== null) record.faceMatchScore = faceMatchScore;
